@@ -47,12 +47,12 @@ EMBED_BATCH_SIZE = 128
 
 # Pasture, the smallest class, in each split: every class can give exactly n tiles.
 MAX_TRAIN_PER_CLASS = 1195
-MAX_EVAL_PER_CLASS = 400
+MAX_EVAL_PER_CLASS = 396  # test split; validation's smallest is 409
 
 MAX_SCENES = 20
 MAX_CHUNKS = 32
 
-# Logistic-regression strengths tried; the best validation macro-F1 wins.
+# Inverse regularization strengths tried (alpha = 1 / C); the best validation macro-F1 wins.
 C_GRID = [0.1, 1.0, 10.0, 100.0]
 
 STAC_URL = "https://earth-search.aws.element84.com/v1/search"
