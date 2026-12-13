@@ -263,6 +263,25 @@ def _worldcover_class(sources: dict[str, rasterio.DatasetReader], scene_crs, bou
     return int(np.bincount(classes.ravel()).argmax())
 
 
+def _tile_window(row: int, col: int) -> Window:
+    return Window(col * TILE, row * TILE, TILE, TILE)
+
+
+def _embed_into(
+    vectors: dict[int, np.ndarray], batch: list[tuple[int, Image.Image]], clip: CLIPModel, processor: CLIPProcessor
+) -> None:
+    """CLIP-embed ``batch`` (tile index, image) into ``vectors``."""
+    if batch:
+        embedded = _image_vectors(clip, processor, [image for _, image in batch])
+        vectors.update(zip((i for i, _ in batch), embedded))
+
+
+def _tile_png(href: str, row: int, col: int) -> str:
+    """One tile re-read from its scene as a base64 PNG — for the few kept as report examples."""
+    with rasterio.open(href) as src:
+        return _png_b64(Image.fromarray(np.moveaxis(src.read(window=_tile_window(row, col)), 0, -1)))
+
+
 @task
 async def classify_part(
     tiles: Object, model: Object, chunk: int, chunks: int, cache: GlobalCache = GlobalCache("clip")
@@ -283,39 +302,46 @@ async def classify_part(
     by_scene: dict[str, list[int]] = defaultdict(list)
     for i, scene in enumerate(rows["scene"]):
         by_scene[scene].append(i)
-    images: dict[int, Image.Image] = {}
+    clip, processor = _load_clip(cache)
+    # Vectors, not images, are kept: a chunk of a whole scene is tens of thousands of tiles.
+    vectors: dict[int, np.ndarray] = {}
     reference: dict[int, int] = {}
     started = time.perf_counter()
     with rasterio.Env(**_GDAL_ENV):
         worldcover: dict[str, rasterio.DatasetReader] = {}
-        for scene, indices in by_scene.items():
+        for indices in by_scene.values():
             with rasterio.open(rows["href"][indices[0]]) as src:
+                batch: list[tuple[int, Image.Image]] = []
                 # Row order keeps the reads inside the COG blocks GDAL already cached.
                 for i in sorted(indices, key=lambda i: (rows["row"][i], rows["col"][i])):
-                    window = Window(rows["col"][i] * TILE, rows["row"][i] * TILE, TILE, TILE)
+                    window = _tile_window(rows["row"][i], rows["col"][i])
                     pixels = src.read(window=window)
                     if has_nodata(pixels):
                         continue
-                    images[i] = Image.fromarray(np.moveaxis(pixels, 0, -1))
+                    batch.append((i, Image.fromarray(np.moveaxis(pixels, 0, -1))))
                     reference[i] = _worldcover_class(worldcover, src.crs, src.window_bounds(window))
+                    if len(batch) == EMBED_BATCH_SIZE:
+                        _embed_into(vectors, batch, clip, processor)
+                        batch = []
+                _embed_into(vectors, batch, clip, processor)
         for source in worldcover.values():
             source.close()
 
-    kept = sorted(images)  # hash order, as read from ClickHouse
+    kept = sorted(vectors)  # hash order, as read from ClickHouse
     print(f"Skipped {len(rows['scene']) - len(kept):,} tiles with no-data pixels (chunk {chunk + 1}/{chunks})")
     if not kept:
         return None
-    clip, processor = _load_clip(cache)
     classifier = await _classifier(model)
-    proba = classifier.predict_proba(_image_vectors(clip, processor, [images[i] for i in kept]))
+    proba = classifier.predict_proba(np.stack([vectors[i] for i in kept]))
     predicted = classifier.classes_[proba.argmax(1)].tolist()
     print(f"Classified {len(kept):,} tiles in {time.perf_counter() - started:.0f}s (chunk {chunk + 1}/{chunks})")
 
     shown: dict[int, int] = defaultdict(int)
     png_b64 = []
-    for i, label in zip(kept, predicted):
-        shown[label] += 1
-        png_b64.append(_png_b64(images[i]) if shown[label] <= EXAMPLES_PER_CLASS else "")
+    with rasterio.Env(**_GDAL_ENV):
+        for i, label in zip(kept, predicted):
+            shown[label] += 1
+            png_b64.append(_tile_png(rows["href"][i], rows["row"][i], rows["col"][i]) if shown[label] <= EXAMPLES_PER_CLASS else "")
     out = {
         "scene": [rows["scene"][i] for i in kept],
         "row": [rows["row"][i] for i in kept],

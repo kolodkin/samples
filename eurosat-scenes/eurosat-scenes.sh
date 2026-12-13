@@ -18,6 +18,9 @@ CHART_VERSION=0.0.32
 IMAGE=eurosat-scenes:local
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
 
+# The report is rendered on this host at the end: fail now, not after the job, if uv is missing.
+command -v "${PYTHON%% *}" >/dev/null || { echo "${PYTHON%% *} not on PATH: run as sudo -E env \"PATH=\$PATH\" $0" >&2; exit 1; }
+
 if ! kubectl get nodes >/dev/null 2>&1; then
   curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--disable traefik" K3S_KUBECONFIG_MODE=644 sh -
   timeout 180 bash -c 'until kubectl get node -o name | grep -q . && kubectl -n kube-system get deploy/coredns >/dev/null 2>&1; do sleep 2; done'
@@ -36,16 +39,18 @@ helm upgrade --install aaiclick "$CHART" --version "$CHART_VERSION" \
   --wait --timeout 15m
 
 aaiclick() { kubectl exec deploy/aaiclick-server -- python -m aaiclick "$@"; }
-aaiclick register-job eurosat_scenes.eurosat_scenes_pipeline --name eurosat_scenes --image "$IMAGE"
+aaiclick register-job eurosat_scenes.eurosat_scenes_pipeline --name eurosat_scenes --image "$IMAGE" --replace
 aaiclick run-job eurosat_scenes --progress --timeout 7200 "$@"
 
-# Page each job-scoped Object out as CSV (the CLI serves at most 1,000 rows a call).
+# Page each job-scoped Object out as CSV (the CLI serves at most 1,000 rows a call);
+# a fixed order keeps the pages disjoint.
 mkdir -p out
-for name in training_report inference_report scene_map examples; do
+for spec in training_report:markdown inference_report:markdown scene_map:row,col examples:predicted,confidence:desc; do
+  name="${spec%%:*}" order="${spec#*:}"
   offset=0
   : > "out/$name.csv"
   while :; do
-    page="$(aaiclick data query "$name" --scope job:eurosat_scenes --csv --limit 1000 --offset "$offset")"
+    page="$(aaiclick data query "$name" --scope job:eurosat_scenes --csv --order-by "$order" --limit 1000 --offset "$offset")"
     if [ "$offset" -eq 0 ]; then printf '%s\n' "$page" > "out/$name.csv"; else printf '%s\n' "$page" | tail -n +2 >> "out/$name.csv"; fi
     rows="$($PYTHON -c 'import csv, sys; csv.field_size_limit(sys.maxsize); print(sum(1 for _ in csv.reader(sys.stdin)) - 1)' <<< "$page")"
     [ "$rows" -lt 1000 ] && break
