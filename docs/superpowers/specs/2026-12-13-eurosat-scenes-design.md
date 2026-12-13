@@ -12,7 +12,7 @@ Pods.
 - **Goal**: one `./eurosat-scenes.sh` brings up k3s, installs the chart, runs
   the job and leaves a class-share report plus a land-cover map PNG.
 - **Non-goals**: multi-node clusters, registries, `--build` from git,
-  accuracy on scenes (they have no ground truth), drawing every scene.
+  drawing every scene.
 - **Anti-goal**: a custom aaiclick deployment — the chart is installed as
   published, only `values` are set.
 
@@ -85,13 +85,37 @@ Two phases, each ending in its own report task; the job returns
 - `classify_part` × `chunks`: tiles where `cityHash64(scene, row, col) % chunks
   = chunk`, windowed `rasterio` reads in row order (GDAL block cache), CLIP
   from `GlobalCache("clip")`, scored with `model`. Rows: `scene`, `row`, `col`,
-  `predicted`, `confidence`, `png_b64` — the tile's PNG for the part's first 4
-  tiles per predicted class, empty otherwise.
+  `predicted`, `confidence`, `reference`, `png_b64` — the tile's PNG for the
+  part's first 4 tiles per predicted class, empty otherwise.
+- `reference`: the majority ESA WorldCover 2021 class (10 m, public COGs at
+  `esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/`) under the
+  tile, read with `rasterio` from the tile's bounds in EPSG:4326; the file is
+  picked by the tile centre's 3° cell.
 - `report_inference` (job-scoped `inference_report`, one markdown cell):
   per-scene and total class share with mean confidence;
-  job-scoped `scene_map` (first scene: `row`, `col`, `predicted`) and
+  WorldCover agreement (below); job-scoped `scene_map` (first scene: `row`,
+  `col`, `predicted`) and
   `examples` (4 per predicted class, hash order: `predicted`, `confidence`,
   `png_b64`).
+
+## WorldCover check
+
+EuroSAT's 10 classes map to 5 WorldCover groups; agreement is measured per
+group, on tiles whose reference falls in a group.
+
+| Group     | EuroSAT classes                          | WorldCover classes   |
+|-----------|------------------------------------------|----------------------|
+| trees     | Forest                                   | 10 Tree cover        |
+| cropland  | Annual Crop, Permanent Crop              | 40 Cropland          |
+| grassland | Herbaceous Vegetation, Pasture           | 30 Grassland         |
+| built-up  | Highway, Industrial, Residential         | 50 Built-up          |
+| water     | River, SeaLake                           | 80 Permanent water   |
+
+- Report: overall agreement, per-group precision, recall and tiles, and a
+  5×5 predicted-vs-reference table.
+- Tiles under other WorldCover classes (shrub, bare, snow, wetland,
+  mangroves, moss) are counted and left out of the metrics.
+- WorldCover is 2021, scenes are 2025: some disagreement is real change.
 
 # Parallelism
 
