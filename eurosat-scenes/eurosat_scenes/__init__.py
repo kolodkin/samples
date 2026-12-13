@@ -52,7 +52,8 @@ from .constants import (
     STAC_URL,
     TILE,
 )
-from .scenes import Limits, parse_scenes, search_body, validate, worldcover_url
+from .report import report_inference, report_training
+from .scenes import Limits, has_nodata, parse_scenes, search_body, validate, worldcover_url
 
 # The sample tables keep these columns only: the PNG bytes stay in ``dataset``.
 _ID_COLUMNS = ["filename", "label", "split"]
@@ -105,6 +106,8 @@ def _png_b64(image: Image.Image) -> str:
 async def _concat(parts: list[Object | None], name: str) -> Object:
     """Concat the non-empty parts into the job-scoped ``name``; a chunk with no rows returns ``None``."""
     present = [p for p in parts if p is not None]
+    if not present:
+        raise ValueError(f"No rows for {name}: every sampled tile was empty or outside the scene's data")
     if len(present) == 1:
         return await present[0].copy(name=name, scope="job")
     return await present[0].concat(*present[1:], name=name, scope="job")
@@ -267,7 +270,8 @@ async def classify_part(
     """Read, embed and score this chunk's share (``cityHash64(scene, row, col) % chunks``) of the tiles.
 
     Each 64x64 tile is a window read straight from the scene's true-colour COG;
-    its WorldCover class is read the same way. The first ``EXAMPLES_PER_CLASS``
+    its WorldCover class is read the same way. Tiles with no-data pixels (outside
+    the swath) are skipped: CLIP would call black squares SeaLake. The first ``EXAMPLES_PER_CLASS``
     tiles per predicted class (hash order) keep their PNG for the report.
     """
     _share_cores(chunks)
@@ -279,8 +283,8 @@ async def classify_part(
     by_scene: dict[str, list[int]] = defaultdict(list)
     for i, scene in enumerate(rows["scene"]):
         by_scene[scene].append(i)
-    images: list[Image.Image | None] = [None] * len(rows["scene"])
-    reference = [0] * len(rows["scene"])
+    images: dict[int, Image.Image] = {}
+    reference: dict[int, int] = {}
     started = time.perf_counter()
     with rasterio.Env(**_GDAL_ENV):
         worldcover: dict[str, rasterio.DatasetReader] = {}
@@ -289,29 +293,36 @@ async def classify_part(
                 # Row order keeps the reads inside the COG blocks GDAL already cached.
                 for i in sorted(indices, key=lambda i: (rows["row"][i], rows["col"][i])):
                     window = Window(rows["col"][i] * TILE, rows["row"][i] * TILE, TILE, TILE)
-                    images[i] = Image.fromarray(np.moveaxis(src.read(window=window), 0, -1))
+                    pixels = src.read(window=window)
+                    if has_nodata(pixels):
+                        continue
+                    images[i] = Image.fromarray(np.moveaxis(pixels, 0, -1))
                     reference[i] = _worldcover_class(worldcover, src.crs, src.window_bounds(window))
         for source in worldcover.values():
             source.close()
 
+    kept = sorted(images)  # hash order, as read from ClickHouse
+    print(f"Skipped {len(rows['scene']) - len(kept):,} tiles with no-data pixels (chunk {chunk + 1}/{chunks})")
+    if not kept:
+        return None
     clip, processor = _load_clip(cache)
     classifier = await _classifier(model)
-    proba = classifier.predict_proba(_image_vectors(clip, processor, images))
+    proba = classifier.predict_proba(_image_vectors(clip, processor, [images[i] for i in kept]))
     predicted = classifier.classes_[proba.argmax(1)].tolist()
-    print(f"Classified {len(images):,} tiles in {time.perf_counter() - started:.0f}s (chunk {chunk + 1}/{chunks})")
+    print(f"Classified {len(kept):,} tiles in {time.perf_counter() - started:.0f}s (chunk {chunk + 1}/{chunks})")
 
-    kept: dict[int, int] = defaultdict(int)
+    shown: dict[int, int] = defaultdict(int)
     png_b64 = []
-    for image, label in zip(images, predicted):
-        kept[label] += 1
-        png_b64.append(_png_b64(image) if kept[label] <= EXAMPLES_PER_CLASS else "")
+    for i, label in zip(kept, predicted):
+        shown[label] += 1
+        png_b64.append(_png_b64(images[i]) if shown[label] <= EXAMPLES_PER_CLASS else "")
     out = {
-        "scene": rows["scene"],
-        "row": rows["row"],
-        "col": rows["col"],
+        "scene": [rows["scene"][i] for i in kept],
+        "row": [rows["row"][i] for i in kept],
+        "col": [rows["col"][i] for i in kept],
         "predicted": predicted,
         "confidence": proba.max(1).round(4).tolist(),
-        "reference": reference,
+        "reference": [reference[i] for i in kept],
         "png_b64": png_b64,
     }
     return await create_object_from_value(
@@ -363,4 +374,7 @@ def eurosat_scenes_pipeline(
     tiles = select_tiles(scenes=found, infer_limit=limits.infer)
     classified = [classify_part(tiles=tiles, model=model, chunk=i, chunks=chunks) for i in range(chunks)]
     scene_predictions = collect(parts=classified, name="scene_predictions")
-    return [predictions, scene_predictions]
+    return [
+        report_training(predictions=predictions, model=model),
+        report_inference(scene_predictions=scene_predictions, scenes=found, tiles=tiles),
+    ]

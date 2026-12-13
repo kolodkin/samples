@@ -1,9 +1,10 @@
 """Job params, the Earth Search scene query and the WorldCover file lookup."""
 
+import numpy as np
 import pytest
 
 from eurosat_scenes.constants import MAX_EVAL_PER_CLASS, MAX_TRAIN_PER_CLASS
-from eurosat_scenes.scenes import Limits, Scene, parse_scenes, search_body, validate, worldcover_url
+from eurosat_scenes.scenes import Limits, Scene, has_nodata, parse_scenes, search_body, validate, worldcover_url
 
 
 def test_search_body():
@@ -11,7 +12,7 @@ def test_search_body():
     assert body["collections"] == ["sentinel-2-l2a"]
     assert body["bbox"] == [4.7, 52.2, 5.1, 52.5]
     assert body["datetime"] == "2025-06-01T00:00:00Z/2025-08-31T23:59:59Z"
-    assert body["query"] == {"eo:cloud_cover": {"lt": 10}}
+    assert body["query"] == {"eo:cloud_cover": {"lt": 10}, "s2:nodata_pixel_percentage": {"lt": 10}}
     assert body["sortby"] == [{"field": "properties.eo:cloud_cover", "direction": "asc"}]
     assert body["limit"] == 2
 
@@ -71,3 +72,12 @@ def test_validate_rejects(params):
 )
 def test_worldcover_url(lon, lat, tail):
     assert worldcover_url(lon, lat).endswith("/v200/2021/map/" + tail)
+
+
+def test_has_nodata():
+    tile = np.full((3, 64, 64), 90, dtype=np.uint8)
+    assert not has_nodata(tile)
+    tile[1, 5, 5] = 0  # one dark band is still data
+    assert not has_nodata(tile)
+    tile[:, 5, 5] = 0  # all three bands 0: outside the swath
+    assert has_nodata(tile)

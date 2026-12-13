@@ -3,6 +3,8 @@
 import math
 from typing import Literal, NamedTuple
 
+import numpy as np
+
 from .constants import MAX_CHUNKS, MAX_EVAL_PER_CLASS, MAX_SCENES, MAX_TRAIN_PER_CLASS, STAC_COLLECTION, WORLDCOVER_URL
 
 
@@ -57,7 +59,8 @@ def search_body(bbox: list[float], dates: str, max_cloud: float, scenes: int) ->
         "collections": [STAC_COLLECTION],
         "bbox": bbox,
         "datetime": f"{start}T00:00:00Z/{end}T23:59:59Z",
-        "query": {"eo:cloud_cover": {"lt": max_cloud}},
+        # Scenes cut by the orbit's swath edge are mostly no-data: ask for near-complete ones.
+        "query": {"eo:cloud_cover": {"lt": max_cloud}, "s2:nodata_pixel_percentage": {"lt": 10}},
         "sortby": [{"field": "properties.eo:cloud_cover", "direction": "asc"}],
         "limit": scenes,
     }
@@ -79,3 +82,8 @@ def worldcover_url(lon: float, lat: float) -> str:
     ns = f"{'N' if south >= 0 else 'S'}{abs(south):02d}"
     ew = f"{'E' if west >= 0 else 'W'}{abs(west):03d}"
     return f"{WORLDCOVER_URL}/ESA_WorldCover_10m_2021_v200_{ns}{ew}_Map.tif"
+
+
+def has_nodata(pixels: np.ndarray) -> bool:
+    """True if any pixel of a (band, row, col) true-colour tile is 0 in every band: outside the swath."""
+    return bool((pixels.max(axis=0) == 0).any())

@@ -19,7 +19,7 @@ async def test_pipeline_small(orch_ctx):
     assert sorted(evaluated["split"]).count("test") == 20
 
     scene = await (await open_object("scene_predictions", job_id=job.id)).data(orient=ORIENT_DICT)
-    assert len(scene["row"]) == 3
+    assert 1 <= len(scene["row"]) <= 3  # tiles with no-data pixels are skipped
     assert all(0 <= v < GRID for v in scene["row"] + scene["col"])
     assert all(0 <= p <= 9 for p in scene["predicted"])
     # WorldCover codes are multiples of 10 (95 mangroves aside), 0 = no data.
@@ -27,3 +27,16 @@ async def test_pipeline_small(orch_ctx):
     examples = [p for p, png in zip(scene["predicted"], scene["png_b64"]) if png]
     assert examples, "every predicted class keeps an example"
     assert all(examples.count(p) <= EXAMPLES_PER_CLASS for p in set(examples))
+
+    training = (await (await open_object("training_report", job_id=job.id)).data(orient=ORIENT_DICT))["markdown"][0]
+    for heading in ("Train", "Validation", "Test", "Confusion matrix"):
+        assert heading in training
+    assert "macro-F1" in training and "precision" in training
+
+    inference = (await (await open_object("inference_report", job_id=job.id)).data(orient=ORIENT_DICT))["markdown"][0]
+    assert "Class share" in inference and "WorldCover" in inference and "no-data" in inference
+
+    scene_map = await (await open_object("scene_map", job_id=job.id)).data(orient=ORIENT_DICT)
+    assert sorted(scene_map) == ["col", "predicted", "row"] and len(scene_map["row"]) == len(scene["row"])
+    examples = await (await open_object("examples", job_id=job.id)).data(orient=ORIENT_DICT)
+    assert len(examples["png_b64"]) == len([p for p in scene["png_b64"] if p])

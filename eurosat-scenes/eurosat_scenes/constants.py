@@ -53,7 +53,7 @@ MAX_SCENES = 20
 MAX_CHUNKS = 32
 
 # Inverse regularization strengths tried (alpha = 1 / C); the best validation macro-F1 wins.
-C_GRID = [0.1, 1.0, 10.0, 100.0]
+C_GRID = [1.0, 10.0, 100.0, 1000.0]
 
 STAC_URL = "https://earth-search.aws.element84.com/v1/search"
 STAC_COLLECTION = "sentinel-2-l2a"
