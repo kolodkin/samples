@@ -157,7 +157,7 @@ async def embed_part(
         .view(where=f"sampled = 1 AND cityHash64(filename) % {chunks} = {chunk}")
         .with_columns({"png_b64": Computed("String", "base64Encode(image.bytes)")})
     )
-    rows = await tiles[["filename", "split", "label", "png_b64"]].data(orient=ORIENT_DICT)
+    rows = await tiles[["filename", "split", "label", "png_b64"]].data(orient=ORIENT_DICT, limit=None)
     pngs = rows.pop("png_b64")
     if not pngs:
         return None
@@ -182,7 +182,7 @@ async def train(vectors: Object) -> Object:
     Stored as one row per class (``label``, ``weights``, ``bias``, ``c``) in the
     job-scoped ``model``, so any worker that reaches ClickHouse can score with it.
     """
-    rows = await vectors[["split", "label", "embedding"]].data(orient=ORIENT_DICT)
+    rows = await vectors[["split", "label", "embedding"]].data(orient=ORIENT_DICT, limit=None)
     split, labels = np.array(rows["split"]), np.array(rows["label"])
     embeddings = np.array(rows["embedding"], dtype=np.float32)
     fit_on, check_on = split == "train", split == "validation"
@@ -207,7 +207,7 @@ async def train(vectors: Object) -> Object:
 async def evaluate(vectors: Object, model: Object) -> Object:
     """Score every sampled tile of all three splits with the stored model: the job-scoped ``predictions``."""
     classifier = await _classifier(model)
-    rows = await vectors[["filename", "split", "label", "embedding"]].data(orient=ORIENT_DICT)
+    rows = await vectors[["filename", "split", "label", "embedding"]].data(orient=ORIENT_DICT, limit=None)
     proba = classifier.predict_proba(np.array(rows.pop("embedding"), dtype=np.float32))
     rows["predicted"] = classifier.classes_[proba.argmax(1)].tolist()
     rows["confidence"] = proba.max(1).round(4).tolist()
@@ -295,7 +295,7 @@ async def classify_part(
     """
     _share_cores(chunks)
     mine = tiles.view(where=f"cityHash64(scene, row, col) % {chunks} = {chunk}", order_by="cityHash64(scene, row, col)")
-    rows = await mine.data(orient=ORIENT_DICT)
+    rows = await mine.data(orient=ORIENT_DICT, limit=None)
     if not rows["scene"]:
         return None
 
