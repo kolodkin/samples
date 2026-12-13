@@ -1,0 +1,1 @@
+"""EuroSAT scenes example."""

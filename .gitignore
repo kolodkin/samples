@@ -89,3 +89,4 @@ archer/test-results/
 
 # Example-project runtime output (worker logs, reports)
 tmp/
+.superpowers/
