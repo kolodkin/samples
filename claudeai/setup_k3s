@@ -86,7 +86,8 @@ else
 fi
 
 # Every Pod that downloads anything must trust the egress gateway's CA. Python,
-# OpenSSL and curl read the system bundle path or one of these env vars.
+# OpenSSL and curl read the system bundle path or one of these env vars; rasterio
+# points GDAL/PROJ at certifi unless their own vars are set.
 [ -s "$CA_BUNDLE" ] || die "CA bundle $CA_BUNDLE missing"
 k3s kubectl apply -f - >/dev/null <<EOF
 apiVersion: admissionregistration.k8s.io/v1
@@ -123,7 +124,9 @@ spec:
                 env: [
                   Object.spec.containers.env{name: "SSL_CERT_FILE", value: "/etc/ssl/certs/ca-certificates.crt"},
                   Object.spec.containers.env{name: "REQUESTS_CA_BUNDLE", value: "/etc/ssl/certs/ca-certificates.crt"},
-                  Object.spec.containers.env{name: "CURL_CA_BUNDLE", value: "/etc/ssl/certs/ca-certificates.crt"}
+                  Object.spec.containers.env{name: "CURL_CA_BUNDLE", value: "/etc/ssl/certs/ca-certificates.crt"},
+                  Object.spec.containers.env{name: "GDAL_CURL_CA_BUNDLE", value: "/etc/ssl/certs/ca-certificates.crt"},
+                  Object.spec.containers.env{name: "PROJ_CURL_CA_BUNDLE", value: "/etc/ssl/certs/ca-certificates.crt"}
                 ]
               })
             }
