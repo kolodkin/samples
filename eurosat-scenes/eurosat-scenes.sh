@@ -28,7 +28,7 @@ fi
 command -v helm >/dev/null || curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
 
 # k3s's containerd has its own image store: build with docker, then import.
-docker build -t "$IMAGE" .
+docker build ${SSL_CERT_FILE:+--secret "id=ca,src=$SSL_CERT_FILE"} -t "$IMAGE" .
 docker save "$IMAGE" | k3s ctr images import -
 
 # local-path storage is single-node, hence ReadWriteOnce for the cache volume.

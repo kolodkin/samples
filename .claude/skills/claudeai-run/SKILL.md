@@ -1,6 +1,6 @@
 ---
 name: claudeai-run
-description: Start the distributed aaiclick backend (ClickHouse, PostgreSQL) that distributed example projects need, by running claudeai/run.sh. Use at the start of a new session, or whenever the services are down (e.g. after a container suspend/resume) and a distributed project needs them.
+description: Start the distributed aaiclick backend (ClickHouse, PostgreSQL) that distributed example projects need, or k3s for the k3s projects (eurosat-scenes), by running claudeai/run.sh. Use at the start of a new session, or whenever the services are down (e.g. after a container suspend/resume) and a distributed project needs them.
 ---
 
 # claudeai-run Skill
@@ -22,3 +22,13 @@ claudeai/run.sh
 ```
 
 Wraps `claudeai/setup_aaiclick` with the distributed URLs defaulted. Idempotent: installs via apt on a fresh container, restarts stopped services after a resume, skips anything already answering. Extra flags pass through (e.g. `--ollama`).
+
+## k3s projects
+
+```bash
+claudeai/run.sh --k3s                    # dockerd + single-node k3s, egress CA injected into Pods
+cd eurosat-scenes && ./eurosat-scenes.sh --set train_per_class=10 --set eval_per_class=10 --set infer_tiles=200
+claudeai/setup_k3s stop
+```
+
+Starts only k3s and dockerd: the Helm chart brings its own ClickHouse and PostgreSQL. Logs: `.cache/k3s.log`, `.cache/dockerd.log`; `kubectl` needs `KUBECONFIG=/etc/rancher/k3s/k3s.yaml`.

@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Single-node k3s (plus dockerd, for task images) for the k3s example projects
+# (eurosat-scenes), made to work inside the Claude Code web container.
+#
+# The container differs from a CI runner in three ways, each handled here:
+#   - no CAP_SYS_RESOURCE: no process may lower its oom_score_adj, so containerd
+#     clamps it instead (k3s-containerd.toml.tmpl, restrict_oom_score_adj);
+#   - cgroup v1: kubelet refuses it unless told otherwise;
+#   - every TLS connection is re-signed by the egress gateway: the session proxy
+#     vars are dropped (traffic is intercepted anyway, and through the proxy the
+#     API server cannot reach the kubelet), and a MutatingAdmissionPolicy mounts
+#     the egress CA bundle ($SSL_CERT_FILE) into every Pod outside kube-system.
+#
+# Usage:
+#   claudeai/setup_k3s          # ensure dockerd and k3s are up
+#   claudeai/setup_k3s stop     # stop both
+#
+# Verify:
+#   KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get nodes
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$ROOT/claudeai/_guard.sh"
+CACHE="$ROOT/.cache"
+K3S_VERSION="${K3S_VERSION:-v1.37.3+k3s1}"
+CA_BUNDLE="${SSL_CERT_FILE:-/root/.ccr/ca-bundle.crt}"
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+K3S_LOG="$CACHE/k3s.log"
+DOCKERD_LOG="$CACHE/dockerd.log"
+
+log() { printf '\033[35m[k3s]\033[0m %s\n' "$*"; }
+die() { printf '\033[31m[k3s] error:\033[0m %s\n' "$*" >&2; exit 1; }
+
+docker_up() { docker info >/dev/null 2>&1; }
+k3s_up() { [ "$(k3s kubectl get --raw /readyz 2>/dev/null)" = ok ]; }
+
+if [ "${1:-}" = "stop" ]; then
+  pkill -f "k3s server" || true
+  # Pods outlive the server; killall also removes their mounts and network.
+  command -v k3s-killall.sh >/dev/null && { k3s-killall.sh >/dev/null 2>&1 || true; }
+  pkill -x dockerd || true
+  for _ in $(seq 1 30); do pgrep -f "k3s server" >/dev/null || pgrep -x dockerd >/dev/null || break; sleep 1; done
+  log "stopped"
+  exit 0
+fi
+
+mkdir -p "$CACHE"
+
+if docker_up; then
+  log "dockerd already up"
+else
+  # mirror.gcr.io: Docker Hub rate-limits the shared egress IP. The first start
+  # after a container restart can time out on its containerd, hence two tries.
+  for _ in 1 2; do
+    (exec setsid dockerd --registry-mirror=https://mirror.gcr.io </dev/null >>"$DOCKERD_LOG" 2>&1) &
+    for _ in $(seq 1 60); do docker_up && break; sleep 1; done
+    docker_up && break
+    pkill -x dockerd || true; sleep 2
+  done
+  docker_up || die "dockerd did not come up (see $DOCKERD_LOG)"
+  log "dockerd up"
+fi
+
+if k3s_up; then
+  log "already up"
+else
+  if [ "$(k3s --version 2>/dev/null | awk 'NR==1{print $3}')" != "$K3S_VERSION" ]; then
+    log "installing k3s $K3S_VERSION"
+    # The install script, minus the service unit: the container has no systemd.
+    curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="$K3S_VERSION" \
+      INSTALL_K3S_SKIP_ENABLE=true INSTALL_K3S_SKIP_START=true sh - >/dev/null
+  fi
+  install -D -m 644 "$ROOT/claudeai/k3s-containerd.toml.tmpl" \
+    /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl
+
+  flags=(--disable traefik --write-kubeconfig-mode 644)
+  [ -f /sys/fs/cgroup/cgroup.controllers ] || flags+=(--kubelet-arg=fail-cgroupv1=false)
+  log "starting"
+  (exec env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy \
+     setsid k3s server "${flags[@]}" </dev/null >"$K3S_LOG" 2>&1) &
+  for _ in $(seq 1 120); do k3s_up && break; sleep 1; done
+  k3s_up || die "did not come up (see $K3S_LOG)"
+  k3s kubectl wait --for=condition=Ready node --all --timeout=120s >/dev/null || die "node not Ready (see $K3S_LOG)"
+  k3s kubectl -n kube-system rollout status deploy/coredns --timeout=120s >/dev/null || die "coredns not ready"
+  log "up"
+fi
+
+# Every Pod that downloads anything must trust the egress gateway's CA. Python,
+# OpenSSL and curl read the system bundle path or one of these env vars.
+[ -s "$CA_BUNDLE" ] || die "CA bundle $CA_BUNDLE missing"
+k3s kubectl apply -f - >/dev/null <<EOF
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: claudeai-egress-ca
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+    namespaceSelector:
+      matchExpressions:
+        - {key: kubernetes.io/metadata.name, operator: NotIn, values: [kube-system]}
+  failurePolicy: Fail
+  reinvocationPolicy: IfNeeded
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >
+          Object{
+            spec: Object.spec{
+              volumes: [Object.spec.volumes{
+                name: "claudeai-egress-ca",
+                hostPath: Object.spec.volumes.hostPath{path: "$CA_BUNDLE", type: "File"}
+              }],
+              containers: object.spec.containers.map(c, Object.spec.containers{
+                name: c.name,
+                volumeMounts: [Object.spec.containers.volumeMounts{
+                  name: "claudeai-egress-ca", mountPath: "/etc/ssl/certs/ca-certificates.crt", readOnly: true
+                }],
+                env: [
+                  Object.spec.containers.env{name: "SSL_CERT_FILE", value: "/etc/ssl/certs/ca-certificates.crt"},
+                  Object.spec.containers.env{name: "REQUESTS_CA_BUNDLE", value: "/etc/ssl/certs/ca-certificates.crt"},
+                  Object.spec.containers.env{name: "CURL_CA_BUNDLE", value: "/etc/ssl/certs/ca-certificates.crt"}
+                ]
+              })
+            }
+          }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: claudeai-egress-ca
+spec:
+  policyName: claudeai-egress-ca
+EOF
+log "egress CA injected into new Pods ($CA_BUNDLE)"
