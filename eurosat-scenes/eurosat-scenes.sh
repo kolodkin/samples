@@ -14,7 +14,7 @@ cd "$(dirname "$0")"
 PYTHON="${PYTHON:-uv run python}"
 
 CHART=oci://ghcr.io/kolodkin/charts/aaiclick
-CHART_VERSION=0.0.32
+CHART_VERSION=0.0.33
 IMAGE=eurosat-scenes:local
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
 
@@ -37,6 +37,10 @@ helm upgrade --install aaiclick "$CHART" --version "$CHART_VERSION" \
   --set cache.enabled=true \
   --set "cache.accessModes={ReadWriteOnce}" \
   --wait --timeout 15m
+# Task Pods request 1 CPU each, so chunks beyond the node's cores wait Pending
+# for a whole round; the default 900s Pending timeout would fail them.
+kubectl set env deploy/aaiclick-worker AAICLICK_K8S_PENDING_TIMEOUT=7200
+kubectl rollout status deploy/aaiclick-worker --timeout=5m
 
 aaiclick() { kubectl exec deploy/aaiclick-server -- python -m aaiclick "$@"; }
 aaiclick register-job eurosat_scenes.eurosat_scenes_pipeline --name eurosat_scenes --image "$IMAGE" --replace

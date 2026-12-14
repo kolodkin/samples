@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Task image: every task Pod of the eurosat_scenes job runs in it.
-FROM ghcr.io/kolodkin/aaiclick:v0.0.32
+FROM ghcr.io/kolodkin/aaiclick:v0.0.33
 
 USER root
 # rasterio's bundled GDAL links libexpat, which the slim base image lacks.

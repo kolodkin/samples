@@ -45,7 +45,11 @@ find_scenes -> select_tiles --------------------->+- classify_part 1 -+--> colle
 
 - Peak: `chunks` Pods at a time (`embed_part`, then `classify_part`), plus
   the scene search beside the first wave and `report_training` beside the
-  second.
+  second — as many as fit: each task Pod requests 1 CPU and 1 GiB (aaiclick's
+  default), so a 4-core node runs 3 and the rest wait Pending. The worker
+  stops claiming at 10 Pending per job and claims more as Pods finish;
+  `eurosat-scenes.sh` raises the worker's Pending timeout to 2 h so queued
+  chunks are not failed.
 - CLIP weights download once into the cache volume; every Pod after the first
   reads them from disk.
 - On one k3s node the Pods share its cores: each embed/classify task sets

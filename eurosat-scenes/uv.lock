@@ -22,19 +22,19 @@ resolution-markers = [
 
 [[package]]
 name = "aaiclick"
-version = "0.0.32"
+version = "0.0.33"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aaiclick-client", extra = ["all"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/60/d6/db82bc24e4406b058ccb7d94e2d8b343b3b0603704da005077c030135adf/aaiclick-0.0.32.tar.gz", hash = "sha256:27b544ccd72a68572e70f5a1efffb4fac0527b7d376d195dc9fc4ec0d19db998", size = 3065, upload-time = "2026-12-12T21:52:05.049Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/84/49/fff1e46703fa58adb45c3b2668c1de5934ae9ff856829a979bf008665874/aaiclick-0.0.33.tar.gz", hash = "sha256:2caac07abf00992cad4fb7f2ae6fa56620c689ed43436ec37afbf07b5fc00bd2", size = 3070, upload-time = "2026-12-14T18:54:58.757Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b7/61/4360fe18bf2228306ce84d4e0c1d690ca3af3438bc27da5d256f4babee69/aaiclick-0.0.32-py3-none-any.whl", hash = "sha256:dafad8b5b8070ab4faef95398a4ce704e5aa35cb67d33150146f2e97a151da7e", size = 2846, upload-time = "2026-12-12T21:52:02.544Z" },
+    { url = "https://files.pythonhosted.org/packages/1d/de/56a990bcc6130097b1bcb26534228dd91f7492d8309e84b47dcee705bd5f/aaiclick-0.0.33-py3-none-any.whl", hash = "sha256:d2bf11f181f947b68c9b34d9c13bbbe80eb7ab401c428443f2908039d76238c7", size = 2845, upload-time = "2026-12-14T18:54:56.24Z" },
 ]
 
 [[package]]
 name = "aaiclick-client"
-version = "0.0.32"
+version = "0.0.33"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -53,9 +53,9 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "sqlmodel" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ed/f9/56848d15236aac87393c8172fa1adbf5f21358ac2174e632fad67b134062/aaiclick_client-0.0.32.tar.gz", hash = "sha256:0137a309dc62d9a513f09cd2617a4b531897d404694f58898f655cf8439c7f96", size = 3005221, upload-time = "2026-12-12T21:52:06.228Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9f/87/3986e7d4f89af308c408e74f5eec577b4c6ce2d0d60815df6ace93b11726/aaiclick_client-0.0.33.tar.gz", hash = "sha256:167c4423ac4bf00ada4faf92cdfac8a69ab6f90adfff90111f5a4b283c97e6c4", size = 3018414, upload-time = "2026-12-14T18:54:59.891Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b9/11/0dbf3560ee142bdbb9680138c03d535dc967966861a0856b834f57e8c252/aaiclick_client-0.0.32-py3-none-any.whl", hash = "sha256:af625580f82fc5727680d478415b03f6ba0713854d61f078105cc285f6134d94", size = 1201906, upload-time = "2026-12-12T21:52:03.665Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/07/0f83fef21bde06df42926672c10357c1f98944e1a98f1da833bffe603bb5/aaiclick_client-0.0.33-py3-none-any.whl", hash = "sha256:19c72f52e99ec57ae2bf935e6017525090311f7975500de223cbdc145d8a6876", size = 1210562, upload-time = "2026-12-14T18:54:57.332Z" },
 ]
 
 [package.optional-dependencies]
@@ -901,8 +901,8 @@ dependencies = [
     { name = "pillow" },
     { name = "rasterio" },
     { name = "scikit-learn" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(python_full_version < '3.15' and sys_platform == 'darwin') or (platform_python_implementation != 'PyPy' and sys_platform == 'darwin')" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(python_full_version >= '3.15' and platform_python_implementation == 'PyPy') or sys_platform != 'darwin'" },
     { name = "transformers" },
 ]
 
@@ -914,7 +914,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aaiclick", extras = ["distributed"], specifier = "==0.0.32" },
+    { name = "aaiclick", extras = ["distributed"], specifier = "==0.0.33" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "markdown", specifier = ">=3.5" },
     { name = "pillow", specifier = ">=10.0" },
@@ -3414,7 +3414,6 @@ version = "2.15.0"
 source = { registry = "https://download.pytorch.org/whl/cpu" }
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'darwin'",
-    "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'darwin'",
     "python_full_version == '3.14.*' and sys_platform == 'darwin'",
     "python_full_version < '3.14' and sys_platform == 'darwin'",
 ]
@@ -3453,6 +3452,7 @@ resolution-markers = [
     "python_full_version < '3.14' and sys_platform == 'win32'",
     "python_full_version < '3.14' and sys_platform == 'emscripten'",
     "python_full_version < '3.14' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'darwin'",
 ]
 dependencies = [
     { name = "filelock" },
