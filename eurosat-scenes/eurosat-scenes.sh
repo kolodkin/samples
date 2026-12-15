@@ -3,23 +3,19 @@
 # chart with in-cluster ClickHouse + PostgreSQL, every task a Pod running the
 # image built from ./Dockerfile. Linux, run as root.
 #
-# Writes out/report.html: training metrics, scene class share, the WorldCover
-# check, a land-cover map and example tiles. The cluster stays up afterwards
+# Writes out/report.html, rendered by the job's last task: training metrics, scene
+# class share, the WorldCover check, a land-cover map and example tiles. The cluster stays up afterwards
 # (k3s-uninstall.sh removes it).
 #
 # Usage: sudo ./eurosat-scenes.sh [--set KEY=VALUE ...]
 #   e.g. sudo ./eurosat-scenes.sh --set infer_tiles=all --set scenes=2
 set -euo pipefail
 cd "$(dirname "$0")"
-PYTHON="${PYTHON:-uv run python}"
 
 CHART=oci://ghcr.io/kolodkin/charts/aaiclick
 CHART_VERSION=0.0.33
 IMAGE=eurosat-scenes:local
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
-
-# The report is rendered on this host at the end: fail now, not after the job, if uv is missing.
-command -v "${PYTHON%% *}" >/dev/null || { echo "${PYTHON%% *} not on PATH: run as sudo -E env \"PATH=\$PATH\" $0" >&2; exit 1; }
 
 if ! kubectl get nodes >/dev/null 2>&1; then
   curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--disable traefik" K3S_KUBECONFIG_MODE=644 sh -
@@ -46,20 +42,11 @@ aaiclick() { kubectl exec deploy/aaiclick-server -- python -m aaiclick "$@"; }
 aaiclick register-job eurosat_scenes.eurosat_scenes_pipeline --name eurosat_scenes --image "$IMAGE" --replace
 aaiclick run-job eurosat_scenes --progress --timeout 7200 "$@"
 
-# Page each job-scoped Object out as CSV (the CLI serves at most 1,000 rows a call);
-# a fixed order keeps the pages disjoint.
+# The page is the one cell of the job-scoped report_html; the CLI prints it as
+# quoted CSV, so strip the header and the quoting.
+# shortcut: CSV round trip, until aaiclick has a raw export (data export ... > out/report.html).
 mkdir -p out
-for spec in training_report:markdown inference_report:markdown scene_map:row,col examples:predicted,confidence:desc; do
-  name="${spec%%:*}" order="${spec#*:}"
-  offset=0
-  : > "out/$name.csv"
-  while :; do
-    page="$(aaiclick data query "$name" --scope job:eurosat_scenes --csv --order-by "$order" --limit 1000 --offset "$offset")"
-    if [ "$offset" -eq 0 ]; then printf '%s\n' "$page" > "out/$name.csv"; else printf '%s\n' "$page" | tail -n +2 >> "out/$name.csv"; fi
-    rows="$($PYTHON -c 'import csv, sys; csv.field_size_limit(sys.maxsize); print(sum(1 for _ in csv.reader(sys.stdin)) - 1)' <<< "$page")"
-    [ "$rows" -lt 1000 ] && break
-    offset=$((offset + 1000))
-  done
-done
-
-$PYTHON -m eurosat_scenes out
+aaiclick data query report_html --scope job:eurosat_scenes --csv \
+  | python3 -c 'import csv, sys; csv.field_size_limit(sys.maxsize); r = csv.reader(sys.stdin); next(r); sys.stdout.write(next(r)[0])' \
+  > out/report.html
+echo "$PWD/out/report.html"

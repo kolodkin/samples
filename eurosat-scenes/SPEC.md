@@ -14,11 +14,13 @@ EuroSAT Scenes — Technical Notes
 | `find_scenes`       | Python        | Earth Search STAC query: least cloudy L2A scenes under 10% no-data                           |
 | `select_tiles`      | ClickHouse    | 171×171 tile grid per scene, hash sample of `infer_tiles`                                    |
 | `classify_part`     | Python (CPU)  | Windowed COG reads, CLIP, the stored model; WorldCover class under each tile                 |
-| `report_inference`  | ClickHouse    | Class share per scene, WorldCover agreement; `scene_map` and `examples` for the page        |
+| `report_inference`  | ClickHouse    | Class share per scene, WorldCover agreement                                                  |
+| `render_report`     | Python        | Both reports, the first scene's map and example tiles as one HTML page                       |
 
-The two reports are one-cell job-scoped Objects; `eurosat-scenes.sh` pages them, `scene_map` and
-`examples` out with `aaiclick data query --csv` and renders `out/report.html` from
-`eurosat_scenes/report.html.j2`, images embedded as base64.
+Each report is a one-cell job-scoped Object (one `String` column, one row). `render_report` builds
+the page from `eurosat_scenes/report.html.j2`, images embedded as base64, and saves it the same way
+as `report_html`; `eurosat-scenes.sh` copies that cell to `out/report.html` with
+`aaiclick data query --csv`, so the host needs no project Python, only `python3` to unquote the CSV.
 
 # Parallelism
 

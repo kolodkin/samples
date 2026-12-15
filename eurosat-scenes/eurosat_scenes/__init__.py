@@ -52,7 +52,7 @@ from .constants import (
     STAC_URL,
     TILE,
 )
-from .report import report_inference, report_training
+from .report import render_report, report_inference, report_training
 from .scenes import Limits, has_nodata, parse_scenes, search_body, validate, worldcover_url
 
 # The sample tables keep these columns only: the PNG bytes stay in ``dataset``.
@@ -400,7 +400,9 @@ def eurosat_scenes_pipeline(
     tiles = select_tiles(scenes=found, infer_limit=limits.infer)
     classified = [classify_part(tiles=tiles, model=model, chunk=i, chunks=chunks) for i in range(chunks)]
     scene_predictions = collect(parts=classified, name="scene_predictions")
-    return [
-        report_training(predictions=predictions, model=model),
-        report_inference(scene_predictions=scene_predictions, scenes=found, tiles=tiles),
-    ]
+    return render_report(
+        training=report_training(predictions=predictions, model=model),
+        inference=report_inference(scene_predictions=scene_predictions, scenes=found, tiles=tiles),
+        scene_predictions=scene_predictions,
+        scenes=found,
+    )

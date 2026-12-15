@@ -1,7 +1,7 @@
-"""The two report tasks: training (train/validation/test metrics) and inference
-(class share, WorldCover check). Counts, means, groupings and joins run in
-ClickHouse; Python only lays out markdown. Each report is stored as a
-one-cell job-scoped Object, and ``eurosat-scenes.sh`` turns them into HTML."""
+"""The report tasks: training (train/validation/test metrics), inference (class
+share, WorldCover check) and the page that holds both. Counts, means, groupings
+and joins run in ClickHouse; Python only lays out markdown and HTML. Each report
+is a one-cell job-scoped Object; ``eurosat-scenes.sh`` copies ``report_html`` out."""
 
 from aaiclick import ORIENT_DICT, create_object_from_value
 from aaiclick.data.models import Computed
@@ -9,6 +9,7 @@ from aaiclick.data.object import Object
 from aaiclick.orchestration import task
 
 from .constants import CLASS_GROUP, CLASS_NAMES, CLIP_MODEL, EXAMPLES_PER_CLASS, GROUPS, SPLITS, WORLDCOVER_GROUP
+from .page import render_page
 
 _PERCENT = "printf('%.1f%%', {} * 100)"
 
@@ -32,12 +33,12 @@ def _matrix(counts: dict[str, list], row_key: str, col_key: str, names: list[str
     return "\n".join(lines)
 
 
-async def _save(name: str, lines: list[str]) -> None:
-    await create_object_from_value({"markdown": ["\n".join(lines)]}, name=name, scope="job")
+async def _save(name: str, lines: list[str]) -> Object:
+    return await create_object_from_value({"markdown": ["\n".join(lines)]}, name=name, scope="job")
 
 
 @task
-async def report_training(predictions: Object, model: Object) -> None:
+async def report_training(predictions: Object, model: Object) -> Object:
     """Accuracy and macro-F1 per split; per-class precision, recall and F1; test confusion matrix."""
     correct = predictions.with_columns({"correct": Computed("UInt8", "predicted = label")})
     # Recall: share of a class's tiles predicted right. Precision: share of a class's predictions that are right.
@@ -89,7 +90,7 @@ async def report_training(predictions: Object, model: Object) -> None:
     )[:5]
     lines += ["", "### Top confused pairs (test)", ""]
     lines += [f"- {t} → {p}: {n}" for n, t, p in confused] or ["- None."]
-    await _save("training_report", lines)
+    return await _save("training_report", lines)
 
 
 def _group_of_predicted() -> Computed:
@@ -103,8 +104,8 @@ def _group_of_reference() -> Computed:
 
 
 @task
-async def report_inference(scene_predictions: Object, scenes: Object, tiles: Object) -> None:
-    """Class share per scene, the ESA WorldCover check; saves ``scene_map`` and ``examples`` for the page."""
+async def report_inference(scene_predictions: Object, scenes: Object, tiles: Object) -> Object:
+    """Class share per scene and the ESA WorldCover check."""
     listed = (await scenes.data(orient=ORIENT_DICT))["scene"]
     total = await scene_predictions["row"].count().data()
     mean_confidence = await scene_predictions["confidence"].mean().data()
@@ -170,11 +171,24 @@ async def report_inference(scene_predictions: Object, scenes: Object, tiles: Obj
             await checked.group_by("reference_group", "predicted_group").agg({"row": "count"})
         ).rename({"row": "n"}).data(orient=ORIENT_DICT)
         lines += ["", _matrix(counts, "reference_group", "predicted_group", list(GROUPS))]
-    await _save("inference_report", lines)
+    return await _save("inference_report", lines)
 
-    first = scene_predictions.view(where=f"scene = '{listed[0]}'")
-    await first[["row", "col", "predicted"]].copy(name="scene_map", scope="job")
-    examples = scene_predictions[["scene", "row", "col", "predicted", "confidence", "png_b64"]].view(
-        where="png_b64 != ''", order_by="cityHash64(scene, row, col)", limit=(EXAMPLES_PER_CLASS, "predicted")
+
+@task
+async def render_report(training: Object, inference: Object, scene_predictions: Object, scenes: Object) -> Object:
+    """The HTML page: both reports, the first scene's land-cover map and up to
+    four example tiles per predicted class, saved as the one-cell ``report_html``."""
+    first = (await scenes.data(orient=ORIENT_DICT))["scene"][0]
+    scene_map = await scene_predictions[["row", "col", "predicted"]].view(where=f"scene = '{first}'").data(
+        orient=ORIENT_DICT, limit=None
     )
-    await examples.copy(name="examples", scope="job")
+    examples = await scene_predictions[["predicted", "confidence", "png_b64"]].view(
+        where="png_b64 != ''", order_by="cityHash64(scene, row, col)", limit=(EXAMPLES_PER_CLASS, "predicted")
+    ).data(orient=ORIENT_DICT)
+    page = render_page(
+        training=(await training.data(orient=ORIENT_DICT))["markdown"][0],
+        inference=(await inference.data(orient=ORIENT_DICT))["markdown"][0],
+        scene_map=scene_map,
+        examples=examples,
+    )
+    return await create_object_from_value({"html": [page]}, name="report_html", scope="job")

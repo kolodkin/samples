@@ -36,7 +36,9 @@ async def test_pipeline_small(orch_ctx):
     inference = (await (await open_object("inference_report", job_id=job.id)).data(orient=ORIENT_DICT))["markdown"][0]
     assert "Class share" in inference and "WorldCover" in inference and "no-data" in inference
 
-    scene_map = await (await open_object("scene_map", job_id=job.id)).data(orient=ORIENT_DICT)
-    assert sorted(scene_map) == ["col", "predicted", "row"] and len(scene_map["row"]) == len(scene["row"])
-    examples = await (await open_object("examples", job_id=job.id)).data(orient=ORIENT_DICT)
-    assert len(examples["png_b64"]) == len([p for p in scene["png_b64"] if p])
+    # The job renders the page itself: one String cell the host copies to out/report.html.
+    html = await (await open_object("report_html", job_id=job.id)).data(orient=ORIENT_DICT)
+    assert len(html["html"]) == 1
+    page = html["html"][0]
+    assert "<h2>Training" in page and "<h2>Inference" in page
+    assert page.count("data:image/png;base64,") == 1 + len([p for p in scene["png_b64"] if p])  # map + examples

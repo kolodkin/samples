@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 && rm
 # Behind a TLS-inspecting proxy, eurosat-scenes.sh passes $SSL_CERT_FILE as build secret "ca".
 RUN --mount=type=secret,id=ca,target=/etc/ssl/certs/ca-certificates.crt,required=false \
     pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch>=2.1.0" \
- && pip install --no-cache-dir "transformers>=4.40" "scikit-learn>=1.10" "rasterio>=1.3" "pillow>=10.0"
+ && pip install --no-cache-dir "transformers>=4.40" "scikit-learn>=1.10" "rasterio>=1.3" "pillow>=10.0" "jinja2>=3.1" "markdown>=3.5"
 USER aaiclick
 
 COPY --chown=aaiclick eurosat_scenes /home/aaiclick/app/eurosat_scenes
