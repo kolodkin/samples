@@ -13,7 +13,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 CHART=oci://ghcr.io/kolodkin/charts/aaiclick
-CHART_VERSION=0.0.33
+CHART_VERSION=0.0.34
 IMAGE=eurosat-scenes:local
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
 
@@ -42,11 +42,6 @@ aaiclick() { kubectl exec deploy/aaiclick-server -- python -m aaiclick "$@"; }
 aaiclick register-job eurosat_scenes.eurosat_scenes_pipeline --name eurosat_scenes --image "$IMAGE" --replace
 aaiclick run-job eurosat_scenes --progress --timeout 7200 "$@"
 
-# The page is the one cell of the job-scoped report_html; the CLI prints it as
-# quoted CSV, so strip the header and the quoting.
-# shortcut: CSV round trip, until aaiclick has a raw export (data export ... > out/report.html).
 mkdir -p out
-aaiclick data query report_html --scope job:eurosat_scenes --csv \
-  | python3 -c 'import csv, sys; csv.field_size_limit(sys.maxsize); r = csv.reader(sys.stdin); next(r); sys.stdout.write(next(r)[0])' \
-  > out/report.html
+aaiclick data export report_html --scope job:eurosat_scenes > out/report.html
 echo "$PWD/out/report.html"

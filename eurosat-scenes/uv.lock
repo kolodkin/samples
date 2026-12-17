@@ -22,19 +22,19 @@ resolution-markers = [
 
 [[package]]
 name = "aaiclick"
-version = "0.0.33"
+version = "0.0.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aaiclick-client", extra = ["all"] },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/84/49/fff1e46703fa58adb45c3b2668c1de5934ae9ff856829a979bf008665874/aaiclick-0.0.33.tar.gz", hash = "sha256:2caac07abf00992cad4fb7f2ae6fa56620c689ed43436ec37afbf07b5fc00bd2", size = 3070, upload-time = "2026-12-14T18:54:58.757Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/37/f5/b7a0438501087bdc77b613a27473e5e47ffc982ea04f4cbdc4f70b2dcd5f/aaiclick-0.0.34.tar.gz", hash = "sha256:8ab146dcbe41d6432d37e1291d209530199411cd5eeb67c7c6537d96500f6500", size = 3074, upload-time = "2026-12-17T20:27:37.384Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1d/de/56a990bcc6130097b1bcb26534228dd91f7492d8309e84b47dcee705bd5f/aaiclick-0.0.33-py3-none-any.whl", hash = "sha256:d2bf11f181f947b68c9b34d9c13bbbe80eb7ab401c428443f2908039d76238c7", size = 2845, upload-time = "2026-12-14T18:54:56.24Z" },
+    { url = "https://files.pythonhosted.org/packages/75/6f/598c9ad040cca1b425b64ad316a29a3c18f60fbe7dac35fc7acf466fe776/aaiclick-0.0.34-py3-none-any.whl", hash = "sha256:fbfb472ecb9249428a1e7f6992c253cc5f0c95057e46b6ad6c49f7f98a0bd8cc", size = 2846, upload-time = "2026-12-17T20:27:34.392Z" },
 ]
 
 [[package]]
 name = "aaiclick-client"
-version = "0.0.33"
+version = "0.0.34"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -53,9 +53,9 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "sqlmodel" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9f/87/3986e7d4f89af308c408e74f5eec577b4c6ce2d0d60815df6ace93b11726/aaiclick_client-0.0.33.tar.gz", hash = "sha256:167c4423ac4bf00ada4faf92cdfac8a69ab6f90adfff90111f5a4b283c97e6c4", size = 3018414, upload-time = "2026-12-14T18:54:59.891Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/07/15/f5b56f9f5b63fc24060c4cb7411e109876da53017377c755e5ee020cec0a/aaiclick_client-0.0.34.tar.gz", hash = "sha256:4b3b27e0dbeee0f4c93a776722dab3789cee74893d801cf13ee728ac493d9f40", size = 3024057, upload-time = "2026-12-17T20:27:39.134Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0d/07/0f83fef21bde06df42926672c10357c1f98944e1a98f1da833bffe603bb5/aaiclick_client-0.0.33-py3-none-any.whl", hash = "sha256:19c72f52e99ec57ae2bf935e6017525090311f7975500de223cbdc145d8a6876", size = 1210562, upload-time = "2026-12-14T18:54:57.332Z" },
+    { url = "https://files.pythonhosted.org/packages/28/b8/3c932e5bfc106a7ea0b363107b37f3304a64ee39ea7ab0643032df91b6dd/aaiclick_client-0.0.34-py3-none-any.whl", hash = "sha256:001eafa3243047f13964d4ece4d96d70bed600d1e515b17889de1a2a99b06d61", size = 1213745, upload-time = "2026-12-17T20:27:35.893Z" },
 ]
 
 [package.optional-dependencies]
@@ -914,7 +914,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aaiclick", extras = ["distributed"], specifier = "==0.0.33" },
+    { name = "aaiclick", extras = ["distributed"], specifier = "==0.0.34" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "markdown", specifier = ">=3.5" },
     { name = "pillow", specifier = ">=10.0" },

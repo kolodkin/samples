@@ -20,7 +20,7 @@ EuroSAT Scenes — Technical Notes
 Each report is a one-cell job-scoped Object (one `String` column, one row). `render_report` builds
 the page from `eurosat_scenes/report.html.j2`, images embedded as base64, and saves it the same way
 as `report_html`; `eurosat-scenes.sh` copies that cell to `out/report.html` with
-`aaiclick data query --csv`, so the host needs no project Python, only `python3` to unquote the CSV.
+`aaiclick data export`, which writes a one-cell `String` object as raw bytes, so the host needs no Python.
 
 # Parallelism
 
