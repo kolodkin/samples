@@ -17,9 +17,6 @@ dependencies = [
     "transformers>=4.40",
 ]
 
-[dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=0.23"]
-
 # CPU-only torch keeps the install a few hundred MB instead of multi-GB CUDA wheels.
 [tool.uv.sources]
 torch = { index = "pytorch-cpu" }

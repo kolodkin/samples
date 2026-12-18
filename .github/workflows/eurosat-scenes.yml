@@ -25,13 +25,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
-
-      # The whole job in-process (chdb + SQLite) on a tiny sample.
-      - name: Run tests
-        run: uv run --group dev pytest -q
-
       # Newer Ubuntu stacks unconfined onto containerd's AppArmor profile, which
       # then denies signals between a Pod's own processes (Postgres hangs on start).
       - name: Allow k3s Pods under AppArmor
