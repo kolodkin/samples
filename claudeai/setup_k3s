@@ -12,10 +12,8 @@
 #     the egress CA bundle ($SSL_CERT_FILE) into every Pod outside kube-system.
 #
 # Usage:
-#   claudeai/setup_k3s              # ensure dockerd and k3s are up
-#   claudeai/setup_k3s --aaiclick   # ... plus the official aaiclick Helm chart, latest
-#                                   #     (AAICLICK_CHART_VERSION=0.0.34 pins one)
-#   claudeai/setup_k3s stop         # stop both
+#   claudeai/setup_k3s          # ensure dockerd and k3s are up
+#   claudeai/setup_k3s stop     # stop both
 #
 # Verify:
 #   KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get nodes
@@ -35,16 +33,6 @@ die() { printf '\033[31m[k3s] error:\033[0m %s\n' "$*" >&2; exit 1; }
 
 docker_up() { docker info >/dev/null 2>&1; }
 k3s_up() { [ "$(k3s kubectl get --raw /readyz 2>/dev/null)" = ok ]; }
-
-chart=false
-for arg in "$@"; do
-  case "$arg" in
-    stop) ;;
-    --aaiclick) chart=true ;;
-    --k3s) ;;  # claudeai/run.sh passes its own flag through
-    *) die "unknown argument: $arg" ;;
-  esac
-done
 
 if [ "${1:-}" = "stop" ]; then
   pkill -f "k3s server" || true
@@ -154,16 +142,3 @@ spec:
   policyName: claudeai-egress-ca
 EOF
 log "egress CA injected into new Pods ($CA_BUNDLE)"
-
-if $chart; then
-  # Same values as the k3s projects: in-cluster ClickHouse + PostgreSQL, and a
-  # single-node (ReadWriteOnce) cache volume on local-path storage.
-  log "installing the aaiclick chart ${AAICLICK_CHART_VERSION:-(latest)}"
-  helm upgrade --install aaiclick oci://ghcr.io/kolodkin/charts/aaiclick \
-    ${AAICLICK_CHART_VERSION:+--version "$AAICLICK_CHART_VERSION"} \
-    --set devDependencies.enabled=true \
-    --set cache.enabled=true \
-    --set "cache.accessModes={ReadWriteOnce}" \
-    --wait --timeout 15m >/dev/null
-  log "aaiclick chart $(helm get metadata aaiclick | awk '/^VERSION:/{print $2}') deployed"
-fi

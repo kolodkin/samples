@@ -41,7 +41,7 @@ Every step is **probe-first**: a server that already answers at its URL is left 
 
 ## setup_k3s
 
-Brings up dockerd and a single-node k3s, and installs helm if missing, for projects that install the aaiclick Helm chart (`eurosat-scenes`). It adapts k3s to the web container: containerd clamps `oom_score_adj` (no `CAP_SYS_RESOURCE`), kubelet accepts cgroup v1, k3s runs without the session proxy vars, and a `MutatingAdmissionPolicy` mounts the egress CA bundle (`$SSL_CERT_FILE`) into every Pod outside `kube-system`. `--aaiclick` also installs the official aaiclick Helm chart, latest unless `AAICLICK_CHART_VERSION` pins one (`claudeai/run.sh --k3s --aaiclick`). `claudeai/setup_k3s stop` stops both.
+Brings up dockerd and a single-node k3s, and installs helm if missing, for projects that install the aaiclick Helm chart (`eurosat-scenes`). It adapts k3s to the web container: containerd clamps `oom_score_adj` (no `CAP_SYS_RESOURCE`), kubelet accepts cgroup v1, k3s runs without the session proxy vars, and a `MutatingAdmissionPolicy` mounts the egress CA bundle (`$SSL_CERT_FILE`) into every Pod outside `kube-system`. `claudeai/setup_k3s stop` stops both.
 
 ## Connection contracts
 
