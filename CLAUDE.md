@@ -5,7 +5,7 @@ Each example project is a standalone directory containing a nested Python packag
 ```
 example_projects/<name>/
 ├── <name>/              # Python package (runnable via `python -m <name>`)
-│   ├── __init__.py      # Main logic: @job/@task definitions or standalone async workflow
+│   ├── __init__.py      # Main logic: @job/@task definitions or standalone async workflow (split past ~300 lines)
 │   ├── __main__.py      # Entry point for `python -m <name>`
 │   ├── report.py        # Report rendering (rich tables, Object.markdown(), or print)
 │   └── pyproject.toml   # Extra dependencies not in aaiclick core (optional)
@@ -15,6 +15,7 @@ example_projects/<name>/
 ```
 
 - The nested `<name>/` folder is the Python package — the outer folder is the project directory
+- When `__init__.py` grows past ~300 lines, split it: tasks move to modules by phase or concern (e.g. `training.py`, `inference.py`, a shared-helpers module), and `__init__.py` keeps the module docstring, the `@job` function and the imports it needs, so `<name>.<job_func>` stays the job path (see `eurosat-scenes/eurosat_scenes/`)
 - `__main__.py` imports and calls `main()` from `__init__.py`
 - `<name>.sh` is the user-facing entry point — `cd`s to its own directory, runs `python -m <name>`
 - Shell scripts use `PYTHON="${PYTHON:-uv run python}"` for dual-mode support (monorepo or standalone)
