@@ -5,8 +5,6 @@ description = "EuroSAT-trained land-cover classification of whole Sentinel-2 sce
 requires-python = ">=3.12"
 
 dependencies = [
-    # [distributed] brings the PostgreSQL + ClickHouse-server drivers the chart's backends need.
-    "aaiclick[distributed]==0.0.34",
     "jinja2>=3.1",
     "markdown>=3.5",
     "pillow>=10.0",
@@ -16,6 +14,15 @@ dependencies = [
     "torch>=2.1.0",
     "transformers>=4.40",
 ]
+
+# aaiclick sits in its own default group: the task image already has it (the base
+# image, at the chart's version), so the Dockerfile installs everything but this group.
+# >=0.0.34 for `aaiclick data export`.
+[dependency-groups]
+aaiclick = ["aaiclick>=0.0.34"]
+
+[tool.uv]
+default-groups = ["aaiclick"]
 
 # CPU-only torch keeps the install a few hundred MB instead of multi-GB CUDA wheels.
 [tool.uv.sources]

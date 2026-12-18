@@ -895,7 +895,6 @@ name = "eurosat-scenes"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "aaiclick" },
     { name = "jinja2" },
     { name = "markdown" },
     { name = "pillow" },
@@ -906,9 +905,13 @@ dependencies = [
     { name = "transformers" },
 ]
 
+[package.dev-dependencies]
+aaiclick = [
+    { name = "aaiclick" },
+]
+
 [package.metadata]
 requires-dist = [
-    { name = "aaiclick", extras = ["distributed"], specifier = "==0.0.34" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "markdown", specifier = ">=3.5" },
     { name = "pillow", specifier = ">=10.0" },
@@ -917,6 +920,9 @@ requires-dist = [
     { name = "torch", specifier = ">=2.1.0", index = "https://download.pytorch.org/whl/cpu" },
     { name = "transformers", specifier = ">=4.40" },
 ]
+
+[package.metadata.requires-dev]
+aaiclick = [{ name = "aaiclick", specifier = ">=0.0.34" }]
 
 [[package]]
 name = "exceptiongroup"

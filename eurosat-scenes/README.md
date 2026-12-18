@@ -8,4 +8,7 @@ sudo ./eurosat-scenes.sh
 
 # Bigger: every training tile, every tile of two scenes, 8 chunks
 sudo ./eurosat-scenes.sh --set train_per_class=all --set infer_tiles=all --set scenes=2 --set chunks=8
+
+# A pinned aaiclick release (0.0.34 or later) instead of the latest
+sudo AAICLICK_VERSION=0.0.34 ./eurosat-scenes.sh
 ```

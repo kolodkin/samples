@@ -8,24 +8,27 @@
 # Writes out/report.html, rendered by the job's last task: training metrics, scene
 # class share, the WorldCover check, a land-cover map and example tiles.
 #
-# Usage: sudo ./eurosat-scenes.sh [--set KEY=VALUE ...]
+# Usage: sudo [AAICLICK_VERSION=0.0.34] ./eurosat-scenes.sh [--set KEY=VALUE ...]
 #   e.g. sudo ./eurosat-scenes.sh --set infer_tiles=all --set scenes=2
 set -euo pipefail
 cd "$(dirname "$0")"
 
 CHART=oci://ghcr.io/kolodkin/charts/aaiclick
-CHART_VERSION=0.0.34
+# The latest aaiclick release unless AAICLICK_VERSION pins one (0.0.34 or later):
+# chart, server, worker and task image base all use this version.
+VERSION=$(helm show chart "$CHART" ${AAICLICK_VERSION:+--version "$AAICLICK_VERSION"} | awk '/^version:/{print $2}')
+echo "aaiclick $VERSION"
 IMAGE=eurosat-scenes:local
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
 
 kubectl get nodes >/dev/null 2>&1 || { echo "No k3s cluster at $KUBECONFIG: start k3s first (see the header)" >&2; exit 1; }
 
 # k3s's containerd has its own image store: build with docker, then import.
-docker build ${SSL_CERT_FILE:+--secret "id=ca,src=$SSL_CERT_FILE"} -t "$IMAGE" .
+docker build ${SSL_CERT_FILE:+--secret "id=ca,src=$SSL_CERT_FILE"} --build-arg "AAICLICK_VERSION=$VERSION" -t "$IMAGE" .
 docker save "$IMAGE" | k3s ctr images import -
 
 # local-path storage is single-node, hence ReadWriteOnce for the cache volume.
-helm upgrade --install aaiclick "$CHART" --version "$CHART_VERSION" \
+helm upgrade --install aaiclick "$CHART" --version "$VERSION" \
   --set devDependencies.enabled=true \
   --set cache.enabled=true \
   --set "cache.accessModes={ReadWriteOnce}" \
