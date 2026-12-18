@@ -1,2 +1,3 @@
 data/raw.parquet
 data/results-*.json
+.ca.crt

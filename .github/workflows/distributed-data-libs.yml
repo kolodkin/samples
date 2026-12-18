@@ -26,9 +26,6 @@ jobs:
           restore-keys: |
             dcdl-buildx-
 
-      - name: Build images
-        run: docker compose --profile tools --profile bench build
-
       - name: Run benchmark
         # shell: bash enables pipefail so a failing benchmark script propagates
         # through the tee pipe (default GH Actions bash runs without pipefail).

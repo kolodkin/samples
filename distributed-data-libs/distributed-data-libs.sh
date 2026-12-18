@@ -12,6 +12,7 @@ mkdir -p data
 rm -f data/results-*.json
 
 echo ">>> building images"
+cp "${SSL_CERT_FILE:-/dev/null}" .ca.crt
 docker compose --profile tools --profile bench build
 
 echo ">>> generating raw.parquet"

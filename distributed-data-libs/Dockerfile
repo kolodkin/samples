@@ -9,7 +9,7 @@ WORKDIR /app
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.30 /uv /usr/local/bin/uv
 # The role's dependency group from the project's lockfile, synced into the image's Python.
-# Behind a TLS-inspecting proxy, compose passes $SSL_CERT_FILE as build secret "ca" (empty otherwise).
+# Behind a TLS-inspecting proxy, build secret "ca" holds $SSL_CERT_FILE (empty otherwise).
 RUN --mount=type=secret,id=ca,target=/run/secrets/ca,required=false \
     --mount=type=bind,source=pyproject.toml,target=/tmp/project/pyproject.toml \
     --mount=type=bind,source=uv.lock,target=/tmp/project/uv.lock \

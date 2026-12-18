@@ -8,11 +8,12 @@
 # the framework's client + server containers via COMPUTE_CONTAINERS - see
 # stats.py and SPEC.md.
 
-# Build secret "ca": the CA bundle of a TLS-inspecting proxy, from $SSL_CERT_FILE.
-# Unset, the secret is empty and the Dockerfile ignores it.
+# Build secret "ca": the CA bundle of a TLS-inspecting proxy. distributed-data-libs.sh
+# copies $SSL_CERT_FILE to .ca.crt (empty when unset; the Dockerfile then ignores it),
+# inside the build context because buildx bake refuses to read files outside it.
 secrets:
   ca:
-    file: ${SSL_CERT_FILE:-/dev/null}
+    file: .ca.crt
 
 services:
   orchestrator:
