@@ -21,13 +21,6 @@ class QualityIssues(BaseModel):
     pre_year_pct: float
 
 
-class HFPublishResult(BaseModel):
-    status: str
-    repo: str
-    reason: str | None = None
-    rows: int | None = None
-
-
 class EnrichmentStats(BaseModel):
     total_clean: int
     matched: int

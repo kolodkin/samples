@@ -206,7 +206,7 @@ async def scan_repos_impl(
     repos: Object, max_file_kb: int, client: GitHubClient, scope: str | None = "job"
 ) -> Object:
     """Inline (non-orchestrated) scan of every repo into one findings Object."""
-    repo_rows = await repos.data(orient=ORIENT_DICT)
+    repo_rows = await repos.data(orient=ORIENT_DICT, limit=None)
     n = len(repo_rows["repo"])
     detected_at = datetime.now(UTC).strftime("%Y-%m-%d")
     cols = _empty_columns(FINDING_FIELDS)

@@ -1,2 +1,2 @@
-# Pipeline run artifacts (worker log, rendered report)
-tmp/
+# Run outputs copied out of the job (report, curated Parquet)
+out/

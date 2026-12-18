@@ -5,7 +5,7 @@ import os
 
 import aaiclick
 from aaiclick import ColumnInfo
-from aaiclick.data.data_context import data_context
+from aaiclick import object_context
 from aaiclick.data.object import create_object_from_url
 from aaiclick.data import Computed
 from aaiclick.data.object.operators import Agg
@@ -30,7 +30,7 @@ _FILESERVER = os.environ.get("FILESERVER_URL", "http://fileserver")
 
 
 def context():
-    return data_context()
+    return object_context()
 
 
 async def convert(path):

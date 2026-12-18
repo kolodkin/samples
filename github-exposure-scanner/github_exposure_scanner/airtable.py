@@ -168,7 +168,7 @@ async def _ensure_table_schema_with(api_key: str, base_id: str, table: str, sche
 
 async def _field_records(obj: Object, mapping: dict[str, str]) -> list[dict]:
     """Turn an Object's rows into Airtable ``{"fields": {...}}`` records."""
-    rows = await obj.data(orient=ORIENT_DICT)
+    rows = await obj.data(orient=ORIENT_DICT, limit=None)
     if not rows:
         return []
     n = len(rows[next(iter(mapping.values()))])

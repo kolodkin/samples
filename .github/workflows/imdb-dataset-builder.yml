@@ -78,7 +78,7 @@ jobs:
         env:
           SAMPLE: ${{ inputs.sample }}
           YEAR_FROM: ${{ inputs.year_from }}
-          # Blank input is dropped below so the pipeline's own default applies.
+          # Blank input is dropped below so the runner's own default applies.
           HF_REPO_ID_INPUT: ${{ inputs.hf_repo_id }}
           PUBLISH_HF: ${{ inputs.publish_hf }}
           PUBLISH_AIRTABLE: ${{ inputs.publish_airtable }}
@@ -88,9 +88,9 @@ jobs:
           AIRTABLE_BASE_ID: ${{ inputs.publish_airtable && secrets.AIRTABLE_BASE_ID || '' }}
         run: |
           # Only export HF_REPO_ID when the input was given; an empty value
-          # would override the pipeline's built-in default with "".
+          # would override the runner's built-in default with "".
           if [ -n "$HF_REPO_ID_INPUT" ]; then export HF_REPO_ID="$HF_REPO_ID_INPUT"; fi
-          ARGS=(--set "year_from=$YEAR_FROM" --set "publish_hf=$PUBLISH_HF" --set "publish_airtable=$PUBLISH_AIRTABLE")
+          ARGS=(--set "year_from=$YEAR_FROM" --set "publish_airtable=$PUBLISH_AIRTABLE")
           if [ "$SAMPLE" = "true" ]; then ARGS+=(--set limit=500000); fi
           ./imdb-dataset-builder.sh "${ARGS[@]}"
 
@@ -100,8 +100,8 @@ jobs:
           {
             echo '## IMDb Dataset Builder Report'
             echo
-            if [ -f tmp/imdb_report.md ]; then
-              cat tmp/imdb_report.md
+            if [ -f out/imdb_report.md ]; then
+              cat out/imdb_report.md
             else
               echo '_No report was generated (pipeline did not reach the report stage)._'
             fi

@@ -80,8 +80,7 @@ async def validate_airtable_credentials() -> AirtableValidationResult:
     """Verify the configured Airtable PAT and base before any other Airtable task runs.
 
     Skipped when ``AIRTABLE_API_KEY`` / ``AIRTABLE_BASE_ID`` are unset (gates
-    the whole Airtable branch in the same way ``publish_to_huggingface`` is
-    gated on ``HF_TOKEN``). Otherwise probes the endpoints the publish path
+    the whole Airtable branch). Otherwise probes the endpoints the publish path
     actually uses — capability is the source of truth, since
     ``/meta/whoami`` only reports ``scopes`` for tokens issued through the
     scoped-PAT flow (service-account / legacy PATs authenticate fine but

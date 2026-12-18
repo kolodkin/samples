@@ -22,7 +22,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /tmp/.buildx-cache
-          key: dcdl-buildx-${{ hashFiles('distributed-data-libs/Dockerfile.*', 'distributed-data-libs/docker-compose.yml') }}
+          key: dcdl-buildx-${{ hashFiles('distributed-data-libs/Dockerfile*', 'distributed-data-libs/uv.lock', 'distributed-data-libs/docker-compose.yml') }}
           restore-keys: |
             dcdl-buildx-
 

@@ -65,7 +65,7 @@ async def score_exposure_impl(repos: Object, findings: Object, scope: str | None
     )
     repo_data = await repo_agg.data(orient=ORIENT_DICT)
 
-    finding_data = await findings.data(orient=ORIENT_DICT)
+    finding_data = await findings.data(orient=ORIENT_DICT, limit=None)
 
     # Every finding comes from a scanned repo, so its org is always one of the
     # group-by keys below — no defensive fallback bucket is needed.

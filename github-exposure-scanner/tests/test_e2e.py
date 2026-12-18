@@ -1,6 +1,6 @@
 import os
 
-from aaiclick.data.data_context import data_context
+from aaiclick import object_context
 
 from github_exposure_scanner.github_api import GitHubClient
 from github_exposure_scanner.report import render_report
@@ -12,7 +12,7 @@ FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
 
 async def test_full_flow_offline():
     client = GitHubClient(fixture_dir=FIXTURES)
-    async with data_context():
+    async with object_context():
         repos, _ = await list_repos_impl(["acme"], 25, client, "2026-07-17", scope=None)
         findings = await scan_repos_impl(repos, 512, client, scope=None)
         summary = await score_exposure_impl(repos, findings, scope=None)

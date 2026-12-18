@@ -8,9 +8,15 @@
 # the framework's client + server containers via COMPUTE_CONTAINERS - see
 # stats.py and SPEC.md.
 
+# Build secret "ca": the CA bundle of a TLS-inspecting proxy, from $SSL_CERT_FILE.
+# Unset, the secret is empty and the Dockerfile ignores it.
+secrets:
+  ca:
+    file: ${SSL_CERT_FILE:-/dev/null}
+
 services:
   orchestrator:
-    build: { context: ., dockerfile: Dockerfile.orchestrator }
+    build: { context: ., args: { ROLE: orchestrator }, secrets: [ ca ] }
     volumes: [ "./data:/data" ]
     profiles: [ "tools" ]
 
@@ -75,7 +81,7 @@ services:
     profiles: [ "bench" ]
 
   dask-scheduler:
-    build: { context: ., dockerfile: Dockerfile.dask }
+    build: { context: ., args: { ROLE: dask }, secrets: [ ca ] }
     command: [ "dask", "scheduler", "--host", "0.0.0.0", "--port", "8786",
                "--dashboard-address", ":0" ]
     healthcheck:
@@ -86,7 +92,7 @@ services:
     profiles: [ "bench" ]
 
   dask-worker:
-    build: { context: ., dockerfile: Dockerfile.dask }
+    build: { context: ., args: { ROLE: dask }, secrets: [ ca ] }
     # One worker × 4 threads × 4 GiB to match the previous LocalCluster
     # sizing. Multi-worker setups OOM on Sort's shuffle at 10M rows.
     command: [ "dask", "worker", "tcp://dask-scheduler:8786",
@@ -101,7 +107,7 @@ services:
   # --- framework runners ---
 
   aaiclick:
-    build: { context: ., dockerfile: Dockerfile.aaiclick }
+    build: { context: ., args: { ROLE: aaiclick }, secrets: [ ca ] }
     # Mount host /sys/fs/cgroup + docker.sock so the runner can read
     # sidecar cgroup files (memory.peak, cpu.stat) — without this the
     # cgroup we measure only sees the thin client's HTTP wait, not the
@@ -116,21 +122,14 @@ services:
       postgres:   { condition: service_healthy }
       fileserver: { condition: service_started }
     environment:
-      CLICKHOUSE_HOST: clickhouse
-      CLICKHOUSE_PORT: 8123
-      CLICKHOUSE_USER: default
-      CLICKHOUSE_PASSWORD: ""
-      PGHOST: postgres
-      PGPORT: 5432
-      PGUSER: aaiclick
-      PGPASSWORD: aaiclick
-      PGDATABASE: aaiclick
+      AAICLICK_CH_URL: clickhouse://default:@clickhouse:8123/default
+      AAICLICK_SQL_URL: postgresql+asyncpg://aaiclick:aaiclick@postgres:5432/aaiclick
       FILESERVER_URL: http://fileserver
       COMPUTE_CONTAINERS: "aaiclick,clickhouse,postgres,fileserver"
     profiles: [ "bench" ]
 
   spark:
-    build: { context: ., dockerfile: Dockerfile.spark }
+    build: { context: ., args: { ROLE: spark }, secrets: [ ca ] }
     volumes:
       - "./data:/data"
       - "/sys/fs/cgroup:/host/cgroup:ro"
@@ -144,7 +143,7 @@ services:
     profiles: [ "bench" ]
 
   dask:
-    build: { context: ., dockerfile: Dockerfile.dask }
+    build: { context: ., args: { ROLE: dask }, secrets: [ ca ] }
     volumes:
       - "./data:/data"
       - "/sys/fs/cgroup:/host/cgroup:ro"

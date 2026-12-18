@@ -85,7 +85,7 @@ async def exposure_pipeline(
         await client.aclose()
 
     findings = await new_findings_object(scope="job")
-    rows = await repos.data(orient=ORIENT_DICT)
+    rows = await repos.data(orient=ORIENT_DICT, limit=None)
     children = [
         scan_one_repo(
             org=rows["org"][i],

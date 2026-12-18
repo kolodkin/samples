@@ -92,7 +92,7 @@ async def enrich_with_tmdb(clean: Object, tmdb: Object) -> Object:
             "plot",
         ]
     ]
-    return await final.copy(name="enriched", scope="job")
+    return await final.copy(name="imdb_curated", scope="job")
 
 
 @task

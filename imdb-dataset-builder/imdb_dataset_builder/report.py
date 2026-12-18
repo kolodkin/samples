@@ -1,18 +1,17 @@
-"""IMDb Dataset Builder report generation."""
+"""IMDb Dataset Builder report generation. The report is a one-cell job-scoped
+Object, ``imdb_report``; ``imdb-dataset-builder.sh`` copies it out."""
 
-import os
-import sys
 from contextlib import redirect_stdout
 from dataclasses import dataclass
 from io import StringIO
-from pathlib import Path
 
+from aaiclick import create_object_from_value
 from aaiclick.data.models import ColumnInfo, Computed
 from aaiclick.data.object import Object
 from aaiclick.orchestration import task
 
-from .constants import CLEAN_COLUMNS, HF_REPO_ID, IMDB_RAW_COLUMNS, IMDB_URL, TMDB_COLUMNS
-from .models import AirtablePublishResult, EnrichmentStats, HFPublishResult, QualityIssues, RawProfile
+from .constants import CLEAN_COLUMNS, IMDB_RAW_COLUMNS, IMDB_URL, TMDB_COLUMNS
+from .models import AirtablePublishResult, EnrichmentStats, QualityIssues, RawProfile
 from .tmdb import TMDB_URL
 
 
@@ -43,14 +42,12 @@ class ReportContent:
 
     profile: RawProfile
     quality_issues: QualityIssues
-    hf_result: HFPublishResult | None
     airtable_result: AirtablePublishResult | None
     raw_md: str
     clean_md: str
     genre_md: str
     genre_distinct: int
     genre_total: int
-    exports: dict[str, str] | None
     enrichment_stats: EnrichmentStats
     plots_md: str
     tmdb_total: int
@@ -61,7 +58,6 @@ def _print_report(content: ReportContent) -> None:
     """Print the IMDb dataset builder report as markdown."""
     profile = content.profile
     quality_issues = content.quality_issues
-    hf_result = content.hf_result
 
     print("\n## IMDb Movie Dataset Builder\n")
 
@@ -134,21 +130,6 @@ def _print_report(content: ReportContent) -> None:
     print("\n#### Sample (first 3 rows)\n")
     print(content.plots_md)
 
-    if content.exports:
-        print("\n### Local Exports\n")
-        for fmt, path in content.exports.items():
-            print(f"- {fmt}: `{path}`")
-
-    print("\n### Published\n")
-    if hf_result is None:
-        print("- Skipped: HF_TOKEN not set")
-        print(f"- Set `HF_TOKEN` to publish to: https://huggingface.co/datasets/{HF_REPO_ID}")
-    elif hf_result.status == "published":
-        print(f"- Hugging Face: https://huggingface.co/datasets/{hf_result.repo}")
-        print(f"- Rows published: {_fmt(hf_result.rows)}")
-    else:
-        print(f"- Status: {hf_result.status}")
-
     airtable = content.airtable_result
     print("\n### Airtable Showcase\n")
     if airtable is None or airtable.status == "skipped":
@@ -175,11 +156,9 @@ async def generate_report(
     profile: RawProfile,
     quality_issues: QualityIssues,
     enrichment_stats: EnrichmentStats,
-    hf_result: HFPublishResult | None = None,
-    exports: dict[str, str] | None = None,
     airtable_result: AirtablePublishResult | None = None,
-) -> dict:
-    """Combine all pipeline outputs into a unified IMDb dataset builder report."""
+) -> Object:
+    """Combine all pipeline outputs into the ``imdb_report`` markdown Object."""
     raw_md = (
         await raw[["tconst", "titleType", "primaryTitle", "startYear", "genres", "runtimeMinutes"]]
         .view(limit=5)
@@ -215,34 +194,16 @@ async def generate_report(
             ReportContent(
                 profile=profile,
                 quality_issues=quality_issues,
-                hf_result=hf_result,
                 airtable_result=airtable_result,
                 raw_md=raw_md,
                 clean_md=clean_md,
                 genre_md=genre_md,
                 genre_distinct=genre_distinct,
                 genre_total=genre_total,
-                exports=exports,
                 enrichment_stats=enrichment_stats,
                 plots_md=plots_md,
                 tmdb_total=tmdb_total,
                 tmdb_sample_md=tmdb_sample_md,
             )
         )
-    rendered = buf.getvalue()
-
-    report_file = os.environ.get("AAICLICK_REPORT_FILE")
-    if report_file:
-        Path(report_file).parent.mkdir(parents=True, exist_ok=True)
-        with open(report_file, "w") as f:
-            f.write(rendered)
-    else:
-        sys.stdout.write(rendered)
-
-    return {
-        "total_titles": profile.total_titles,
-        "total_movies": quality_issues.total_movies,
-        "hf_status": hf_result.status if hf_result is not None else "skipped",
-        "airtable_status": airtable_result.status if airtable_result is not None else "skipped",
-        "enrichment_plots_usable": enrichment_stats.plots_usable,
-    }
+    return await create_object_from_value({"markdown": [buf.getvalue()]}, name="imdb_report", scope="job")

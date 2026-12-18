@@ -1,8 +1,7 @@
-"""Report rendering for the GitHub exposure scanner."""
+"""Report rendering for the GitHub exposure scanner. The report is a one-cell
+job-scoped Object, ``ghx_report``; ``github-exposure-scanner.sh`` copies it out."""
 
-import os
-from pathlib import Path
-
+from aaiclick import create_object_from_value
 from aaiclick.data.object import Object
 from aaiclick.orchestration import task
 
@@ -83,21 +82,6 @@ async def generate_report(
     summary: Object,
     findings_publish: AirtablePublishResult | None = None,
     summary_publish: AirtablePublishResult | None = None,
-) -> dict:
-    total_findings = await findings["org"].count().data()
-    rendered = await render_report(
-        repos, findings, summary, findings_publish, summary_publish, total_findings=total_findings
-    )
-    report_file = os.environ.get("AAICLICK_REPORT_FILE")
-    if report_file:
-        Path(report_file).parent.mkdir(parents=True, exist_ok=True)
-        Path(report_file).write_text(rendered)
-    else:
-        print(rendered)
-
-    return {
-        "repos_scanned": await repos["org"].count().data(),
-        "total_findings": total_findings,
-        "findings_airtable": findings_publish.status if findings_publish else "skipped",
-        "summary_airtable": summary_publish.status if summary_publish else "skipped",
-    }
+) -> Object:
+    rendered = await render_report(repos, findings, summary, findings_publish, summary_publish)
+    return await create_object_from_value({"markdown": [rendered]}, name="ghx_report", scope="job")

@@ -6,7 +6,7 @@ from aaiclick.data.object.operators import Agg
 
 from .config import FILTER_THRESHOLD
 
-from aaiclick.data.data_context import data_context
+from aaiclick import object_context
 
 _SCHEMA = Schema(
     fieldtype="d",
@@ -26,7 +26,7 @@ IS_ASYNC = True
 
 
 def context():
-    return data_context()
+    return object_context()
 
 
 async def convert(data):

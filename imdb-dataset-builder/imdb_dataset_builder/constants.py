@@ -38,8 +38,6 @@ CLEAN_COLUMNS: dict[str, ColumnInfo] = {
     "runtimeMinutes": ColumnInfo("String", description="Runtime in minutes (40-300)"),
 }
 
-HF_REPO_ID = os.environ.get("HF_REPO_ID", "aaiclick/imdb-wikipedia-enriched")
-
 TMDB_COLUMNS: dict[str, ColumnInfo] = {
     "tconst": ColumnInfo("String", description="IMDb title identifier (direct join key)"),
     "title": ColumnInfo("String", description="TMDB display title"),
