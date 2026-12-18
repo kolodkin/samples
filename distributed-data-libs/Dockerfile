@@ -2,7 +2,9 @@
 # One image per role (build arg ROLE): the framework runners aaiclick, dask and
 # spark (dask also serves as scheduler and worker), and the orchestrator that
 # generates the data and renders the report.
-FROM python:3.11-slim
+# The newest Python aaiclick supports; spark overrides it (pyspark 3.5 needs NumPy 1.x, which stops at 3.12).
+ARG PYTHON=3.14
+FROM python:${PYTHON}-slim
 ARG ROLE
 
 WORKDIR /app

@@ -130,7 +130,7 @@ services:
     profiles: [ "bench" ]
 
   spark:
-    build: { context: ., args: { ROLE: spark }, secrets: [ ca ] }
+    build: { context: ., args: { ROLE: spark, PYTHON: "3.11" }, secrets: [ ca ] }
     volumes:
       - "./data:/data"
       - "/sys/fs/cgroup:/host/cgroup:ro"

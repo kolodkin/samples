@@ -28,7 +28,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       - name: Set up Python
-        run: uv python install 3.12
+        run: uv python install 3.14
 
       # Deterministic + offline: the suite runs the full pipeline in-process
       # against the committed tests/fixtures (the `acme` org) via GHX_FIXTURE_DIR,

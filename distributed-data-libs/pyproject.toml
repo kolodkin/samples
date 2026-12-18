@@ -8,9 +8,9 @@ dependencies = []
 # `docker` lets a runner resolve sidecar compose-service names to host-side
 # cgroup paths (distributed_data_libs/stats.py).
 [dependency-groups]
-# numpy>=2: aaiclick's pyarrow needs it, and uv would otherwise share spark's NumPy 1.x.
+# numpy>=2: current pyarrow needs it, and uv would otherwise share spark's NumPy 1.x.
 aaiclick = ["aaiclick==0.0.34", "numpy>=2", "docker"]
-dask = ["dask[complete]", "pandas", "pyarrow", "docker"]
+dask = ["dask[complete]", "numpy>=2", "pandas", "pyarrow", "docker"]
 # pyspark 3.5 keeps NumPy 1.x; newer pyarrow requires NumPy 2.
 spark = ["pyspark[connect]==3.5.3", "pyarrow==20.0.0", "docker"]
 orchestrator = ["pyarrow", "rich>=14.3.3"]
