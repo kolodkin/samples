@@ -90,7 +90,7 @@ echo "Running aaiclick migrations..."
 AAICLICK_SQL_URL="$SQL_URL" \
 POSTGRES_HOST=localhost POSTGRES_PORT="$PG_PORT" POSTGRES_USER="$PG_USER" \
 POSTGRES_PASSWORD="$PG_PASSWORD" POSTGRES_DB="$PG_DB" \
-    uv run --with aaiclick --with asyncpg --with psycopg2-binary \
+    uv run --with aaiclick \
         python -m aaiclick migrate upgrade head
 
 echo

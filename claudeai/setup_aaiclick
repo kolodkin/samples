@@ -81,7 +81,7 @@ case "${AAICLICK_SQL_URL:-}" in
             # cluster) holds no aaiclick schema; setup_postgres migrates the
             # ones it creates, so only this path has migrating left to do.
             echo "PostgreSQL already reachable at ${_HOST}:${_PORT} — applying migrations only."
-            uv run --with aaiclick --with asyncpg --with psycopg2-binary \
+            uv run --with aaiclick \
                 python -m aaiclick migrate upgrade head
         else
             "$SCRIPT_DIR/setup_postgres"

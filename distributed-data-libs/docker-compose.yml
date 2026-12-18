@@ -116,15 +116,8 @@ services:
       postgres:   { condition: service_healthy }
       fileserver: { condition: service_started }
     environment:
-      CLICKHOUSE_HOST: clickhouse
-      CLICKHOUSE_PORT: 8123
-      CLICKHOUSE_USER: default
-      CLICKHOUSE_PASSWORD: ""
-      PGHOST: postgres
-      PGPORT: 5432
-      PGUSER: aaiclick
-      PGPASSWORD: aaiclick
-      PGDATABASE: aaiclick
+      AAICLICK_CH_URL: clickhouse://default@clickhouse:8123/default
+      AAICLICK_SQL_URL: postgresql+asyncpg://aaiclick:aaiclick@postgres:5432/aaiclick
       FILESERVER_URL: http://fileserver
       COMPUTE_CONTAINERS: "aaiclick,clickhouse,postgres,fileserver"
     profiles: [ "bench" ]

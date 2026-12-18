@@ -2,7 +2,7 @@ import math
 import os
 
 from aaiclick import ORIENT_DICT
-from aaiclick.data.data_context import data_context
+from aaiclick import object_context
 
 from github_exposure_scanner.github_api import GitHubClient
 from github_exposure_scanner.scan import list_repos_impl, scan_repos_impl
@@ -31,7 +31,7 @@ async def test_context_downgrades_demo_key_end_to_end():
     # proxytool commits a localhost private key next to make-cert.sh — the
     # scanner should flag it (Critical rule) but score it as likely-test.
     client = GitHubClient(fixture_dir=FIXTURES)
-    async with data_context():
+    async with object_context():
         repos, _ = await list_repos_impl(["acme/proxytool"], 25, client, "2026-07-17", scope=None)
         findings = await scan_repos_impl(repos, 512, client, scope=None)
         fdata = await findings.data(orient=ORIENT_DICT)
@@ -49,7 +49,7 @@ async def test_context_downgrades_demo_key_end_to_end():
 
 async def test_score_exposure_summary():
     client = GitHubClient(fixture_dir=FIXTURES)
-    async with data_context():
+    async with object_context():
         repos, _ = await list_repos_impl(["acme/widgets"], 25, client, "2026-07-17", scope=None)
         findings = await scan_repos_impl(repos, 512, client, scope=None)
         summary = await score_exposure_impl(repos, findings, scope=None)
