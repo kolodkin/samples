@@ -8,7 +8,7 @@ claudeai/setup_aaiclick      # everything a run script needs (calls the others)
 claudeai/setup_clickhouse    # local ClickHouse server, CI-aligned
 claudeai/setup_postgres      # local PostgreSQL, aaiclick-ready
 claudeai/setup_ollama        # local Ollama server + the configured model
-claudeai/setup_k3s           # single-node k3s + dockerd for the k3s projects (web container only)
+claudeai/setup_k3s           # single-node k3s + dockerd + helm for the k3s projects (web container only)
 ```
 
 Each script is idempotent (safe to re-run) and uses `sudo` automatically when not run as root. Override defaults via environment variables (see each script's header).
@@ -41,7 +41,7 @@ Every step is **probe-first**: a server that already answers at its URL is left 
 
 ## setup_k3s
 
-Brings up dockerd and a single-node k3s for projects that install the aaiclick Helm chart (`eurosat-scenes`). It adapts k3s to the web container: containerd clamps `oom_score_adj` (no `CAP_SYS_RESOURCE`), kubelet accepts cgroup v1, k3s runs without the session proxy vars, and a `MutatingAdmissionPolicy` mounts the egress CA bundle (`$SSL_CERT_FILE`) into every Pod outside `kube-system`. `claudeai/setup_k3s stop` stops both.
+Brings up dockerd and a single-node k3s, and installs helm if missing, for projects that install the aaiclick Helm chart (`eurosat-scenes`). It adapts k3s to the web container: containerd clamps `oom_score_adj` (no `CAP_SYS_RESOURCE`), kubelet accepts cgroup v1, k3s runs without the session proxy vars, and a `MutatingAdmissionPolicy` mounts the egress CA bundle (`$SSL_CERT_FILE`) into every Pod outside `kube-system`. `claudeai/setup_k3s stop` stops both.
 
 ## Connection contracts
 

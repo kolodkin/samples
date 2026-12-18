@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Single-node k3s (plus dockerd, for task images) for the k3s example projects
+# Single-node k3s (plus dockerd, for task images, and helm) for the k3s example projects
 # (eurosat-scenes), made to work inside the Claude Code web container.
 #
 # The container differs from a CI runner in three ways, each handled here:
@@ -84,6 +84,8 @@ else
   k3s kubectl -n kube-system rollout status deploy/coredns --timeout=120s >/dev/null || die "coredns not ready"
   log "up"
 fi
+
+command -v helm >/dev/null || { log "installing helm"; curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash >/dev/null; }
 
 # Every Pod that downloads anything must trust the egress gateway's CA. Python,
 # OpenSSL and curl read the system bundle path or one of these env vars; rasterio

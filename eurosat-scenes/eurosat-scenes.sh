@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# EuroSAT Scenes — Kubernetes mode: k3s on this host, the official aaiclick Helm
-# chart with in-cluster ClickHouse + PostgreSQL, every task a Pod running the
-# image built from ./Dockerfile. Linux, run as root.
+# EuroSAT Scenes — Kubernetes mode: the official aaiclick Helm chart with
+# in-cluster ClickHouse + PostgreSQL on a running single-node k3s, every task a
+# Pod running the image built from ./Dockerfile. Needs kubectl, helm and docker;
+# run as root (k3s ctr). Start k3s first: claudeai/run.sh --k3s in the Claude Code
+# web container, the "Install k3s" step of .github/workflows/eurosat-scenes.yml elsewhere.
 #
 # Writes out/report.html, rendered by the job's last task: training metrics, scene
-# class share, the WorldCover check, a land-cover map and example tiles. The cluster stays up afterwards
-# (k3s-uninstall.sh removes it).
+# class share, the WorldCover check, a land-cover map and example tiles.
 #
 # Usage: sudo ./eurosat-scenes.sh [--set KEY=VALUE ...]
 #   e.g. sudo ./eurosat-scenes.sh --set infer_tiles=all --set scenes=2
@@ -17,11 +18,7 @@ CHART_VERSION=0.0.34
 IMAGE=eurosat-scenes:local
 export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
 
-if ! kubectl get nodes >/dev/null 2>&1; then
-  curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--disable traefik" K3S_KUBECONFIG_MODE=644 sh -
-  timeout 180 bash -c 'until kubectl get node -o name | grep -q . && kubectl -n kube-system get deploy/coredns >/dev/null 2>&1; do sleep 2; done'
-fi
-command -v helm >/dev/null || curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+kubectl get nodes >/dev/null 2>&1 || { echo "No k3s cluster at $KUBECONFIG: start k3s first (see the header)" >&2; exit 1; }
 
 # k3s's containerd has its own image store: build with docker, then import.
 docker build ${SSL_CERT_FILE:+--secret "id=ca,src=$SSL_CERT_FILE"} -t "$IMAGE" .
