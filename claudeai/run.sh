@@ -15,8 +15,9 @@ export AAICLICK_CH_URL="${AAICLICK_CH_URL:-clickhouse://default:benchmark@localh
 export AAICLICK_SQL_URL="${AAICLICK_SQL_URL:-postgresql+asyncpg://aaiclick:secret@localhost:5432/aaiclick}"
 
 # --k3s: the k3s projects (eurosat-scenes) bring their own databases in-cluster,
-# so it starts k3s + dockerd only. Anything else goes to setup_aaiclick.
+# so it starts k3s + dockerd only; --k3s --aaiclick also installs the latest
+# aaiclick Helm chart. Anything else goes to setup_aaiclick.
 case " $* " in
-  *" --k3s "*) exec "$ROOT/claudeai/setup_k3s" ;;
+  *" --k3s "*) exec "$ROOT/claudeai/setup_k3s" "$@" ;;
 esac
 exec "$ROOT/claudeai/setup_aaiclick" "$@"

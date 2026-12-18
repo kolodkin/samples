@@ -27,6 +27,7 @@ Wraps `claudeai/setup_aaiclick` with the distributed URLs defaulted. Idempotent:
 
 ```bash
 claudeai/run.sh --k3s                    # dockerd + single-node k3s, egress CA injected into Pods
+claudeai/run.sh --k3s --aaiclick         # ... plus the latest aaiclick Helm chart (AAICLICK_CHART_VERSION pins one)
 cd eurosat-scenes && ./eurosat-scenes.sh --set train_per_class=10 --set eval_per_class=10 --set infer_tiles=200
 claudeai/setup_k3s stop
 ```
