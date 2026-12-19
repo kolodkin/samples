@@ -186,7 +186,7 @@ def main():
         host=os.getenv("CLICKHOUSE_HOST", "localhost"),
         port=int(os.getenv("CLICKHOUSE_PORT", "8123")),
         username=os.getenv("CLICKHOUSE_USER", "default"),
-        password=os.getenv("CLICKHOUSE_PASSWORD", ""),
+        password=os.getenv("CLICKHOUSE_PASSWORD", "benchmark"),
     )
 
     version = client.command("SELECT version()")
