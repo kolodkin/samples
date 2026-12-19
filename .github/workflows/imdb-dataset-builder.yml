@@ -1,8 +1,6 @@
 name: imdb-dataset-builder
 
 # Manual-only: regenerate (and optionally publish) the curated IMDb dataset.
-# Databases are provided as service containers; claudeai/setup_aaiclick detects
-# them and applies migrations instead of provisioning anything via apt.
 on:
   workflow_dispatch:
     inputs:
@@ -34,35 +32,6 @@ jobs:
       run:
         working-directory: imdb-dataset-builder
 
-    services:
-      clickhouse:
-        image: clickhouse/clickhouse-server:latest
-        ports:
-          - 8123:8123
-          - 9000:9000
-        env:
-          CLICKHOUSE_USER: default
-          CLICKHOUSE_PASSWORD: benchmark
-          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
-        options: >-
-          --health-cmd "clickhouse-client --user default --password benchmark --query 'SELECT 1'"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 12
-      postgres:
-        image: postgres:16
-        ports:
-          - 5432:5432
-        env:
-          POSTGRES_USER: aaiclick
-          POSTGRES_PASSWORD: secret
-          POSTGRES_DB: aaiclick
-        options: >-
-          --health-cmd "pg_isready -U aaiclick"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 12
-
     steps:
       - uses: actions/checkout@v4
 
@@ -71,9 +40,6 @@ jobs:
       - name: Install dependencies
         run: uv sync
 
-      # The runner calls claudeai/setup_aaiclick, which probes both service
-      # containers, finds them reachable, and applies the orchestration
-      # migrations a bare Postgres container does not have.
       - name: Run pipeline
         env:
           SAMPLE: ${{ inputs.sample }}

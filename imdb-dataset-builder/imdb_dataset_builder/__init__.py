@@ -26,9 +26,8 @@ https://datasets.imdbws.com/title.basics.tsv.gz
 License: IMDb Non-Commercial Use — https://developer.imdb.com/non-commercial-datasets/
 
 Usage:
-    # With a worker running, run the pipeline and block on its progress
-    # (requires PostgreSQL or SQLite orchestration backend):
-    python -m aaiclick execution-worker start &
+    # With `local start` running, run the pipeline and block on its progress:
+    python -m aaiclick local start &
     python -m aaiclick run-job imdb_dataset_builder.imdb_dataset_pipeline \
         --set limit=500000 --progress
 

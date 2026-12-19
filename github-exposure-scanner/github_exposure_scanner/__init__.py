@@ -13,9 +13,8 @@ DAG::
                                    └─► publish_summary ───┘
 
 Usage:
-    # With a worker running, run the pipeline and block on its progress
-    # (requires PostgreSQL or SQLite orchestration backend):
-    python -m aaiclick execution-worker start &
+    # With `local start` running, run the pipeline and block on its progress:
+    python -m aaiclick local start &
     python -m aaiclick run-job github_exposure_scanner.exposure_pipeline \
         --set 'targets=["octocat"]' --progress
 
