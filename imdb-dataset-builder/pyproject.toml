@@ -5,7 +5,7 @@ description = "Large-scale IMDb data curation pipeline with optional Hugging Fac
 requires-python = ">=3.11"
 
 dependencies = [
-    "aaiclick-client[local]>=0.0.34",
+    "aaiclick>=0.0.34",
     "huggingface_hub>=0.20.0",
     "pandas>=2.0.0",
     "pyarrow>=14.0.0",

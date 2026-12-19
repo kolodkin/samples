@@ -19,7 +19,7 @@ example_projects/<name>/
 - `<name>.sh` is the user-facing entry point — `cd`s to its own directory, runs `python -m <name>`
 - Shell scripts use `PYTHON="${PYTHON:-uv run python}"` for dual-mode support (monorepo or standalone)
 - Orchestration projects support exactly **one** deployment mode, named in the `.sh` header and README:
-  - **Local**: `unset AAICLICK_CH_URL AAICLICK_SQL_URL`, `python -m aaiclick setup`, then `python -m <name> "$@"` (inline `ajob_test`)
+  - **Local**: `unset AAICLICK_CH_URL AAICLICK_SQL_URL`, `python -m aaiclick setup`, start `local start`, then `python -m aaiclick run-job <name>.<job_func> --progress "$@"`
   - **Distributed**: default the two URLs, call `../claudeai/setup_aaiclick`, start `background` + `execution-worker`, then `python -m aaiclick run-job <name>.<job_func> --progress "$@"`
   - No custom flag parsing or poll loops — callers pass job kwargs as `--set KEY=VALUE` (JSON-typed)
 - Each example project should have a `report.py` file containing final report printout logic
