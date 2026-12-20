@@ -16,7 +16,8 @@ jobs:
       CLICKHOUSE_PASSWORD: benchmark
     services:
       clickhouse:
-        image: clickhouse/clickhouse-server:latest
+        # Pinned: 26.12.2.9 (:latest since 2026-12-20) never passes the clickhouse-client health check.
+        image: clickhouse/clickhouse-server:26.11.20.21
         ports:
           - 8123:8123
           - 9000:9000
