@@ -38,7 +38,7 @@ const game = {
   rng: createRng(seedFromQuery(params)),
   stats: {
     score: 0,
-    ammo: { exploding: 0, freezing: 0, burning: 0 },
+    ammo: { exploding: 0, lightning: 0, freezing: 0, burning: 0 },
   },
   screen: 'title',
   obstacles: [],
@@ -66,30 +66,40 @@ loadStage(initialStage);
 game.player = new Player(camera);
 game.arrows = new ArrowSystem(game);
 const trajectoryHint = new TrajectoryHint(game);
-// Ammo selection. 'auto' (the default) reads the battlefield per shot and
-// spends a special only where it pays for itself (see autoType). A
-// specific type pins every shot to that type until it runs dry or the
-// player picks another slot.
+// Ammo selection. 'auto' (the default) follows the player's accuracy:
+// a hit arms the best special in stock, a miss falls back to the free
+// normal arrow (see autoType). A specific type pins every shot to that
+// type until it runs dry or the player picks another slot.
 game.ammoMode = 'auto';
 // Auto and the infinite normal arrow are always pinnable; a special only
 // while in stock. syncUI() re-checks this on every state change, so a
 // pinned special that runs dry (last shot spent, or a retry snapshot
 // without it) unpins back to auto — the mode never points at an empty slot.
 const stocked = (m) => m === 'auto' || m === 'normal' || game.stats.ammo[m] > 0;
-// Smart auto: exploding into a cluster, freezing at an unfrozen ogre,
-// burning where the fire can still catch a neighbor — otherwise the free
-// normal arrow. Stragglers never drain the quiver. The spatial queries
-// live on EnemySystem so the burn pick shares spreadBurn's ignitability
-// rule instead of drifting from it.
+// Hit/miss auto: the mode rides the player's accuracy. A shot that damaged
+// at least one enemy (direct strike or exploding splash) arms it — the next
+// auto shot spends the best special in stock, strongest-first in CONFIG
+// declaration order (SPECIALS). Only CONFIG.arrow.autoMissLimit consecutive
+// shots that hurt nobody disarm it back to the free normal arrow (a hit
+// resets the streak): a stray shot doesn't bench a hot streak, but a cold
+// streak still never drains the quiver. Each shot reports its outcome here
+// exactly once (ArrowSystem.resolve, which aggregates split volleys);
+// shooting a pickup is neutral and reports nothing.
+let autoArmed = false;
+let missStreak = 0;
+game.onShotResolved = (hit) => {
+  if (hit) {
+    autoArmed = true;
+    missStreak = 0;
+  } else if (++missStreak >= CONFIG.arrow.autoMissLimit) {
+    autoArmed = false;
+  }
+  game.syncUI();
+};
+const SPECIALS = Object.keys(CONFIG.arrow.types).filter((t) => t !== 'normal');
 function autoType() {
-  const aimed = game.enemies.aimedFrom(game.player.aimOrigin(), game.player.aimDir());
-  if (!aimed) return 'normal';
-  const { ammo } = game.stats;
-  if (ammo.exploding > 0
-      && game.enemies.packSize(aimed, CONFIG.arrow.types.exploding.radius) >= 3) return 'exploding';
-  if (ammo.freezing > 0 && aimed.type === 'ogre' && aimed.frozen <= 0) return 'freezing';
-  if (ammo.burning > 0 && aimed.burn <= 0 && game.enemies.ignitable(aimed).length > 0) return 'burning';
-  return 'normal';
+  if (!autoArmed) return 'normal';
+  return SPECIALS.find(stocked) ?? 'normal';
 }
 function selectedType() {
   if (game.ammoMode !== 'auto') return game.ammoMode;
@@ -188,6 +198,8 @@ function startGame(stageIndex) {
     game.stats.ammo[type] = Math.max(game.stats.ammo[type], n);
   }
   game.stageInventory = { ...game.stats.ammo }; // retry restores this snapshot
+  autoArmed = false; // auto opens cold: nothing hit yet this stage
+  missStreak = 0;
   game.screen = 'playing';
   if (params.get('waves') !== '0') game.waves.startWave(1);
   game.syncUI();
@@ -312,9 +324,9 @@ for (const type of ['touchend', 'touchcancel']) {
 
 let last = performance.now();
 let framesRendered = 0;
-let lastAutoPick = null; // HUD follows the smart pick as aim/enemies move
+let fixedDt = null; // e2e: pin the simulation step (see setFixedDt)
 function tick(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const dt = fixedDt ?? Math.min(0.05, (now - last) / 1000);
   last = now;
   if (game.screen === 'playing') {
     game.player.update(dt);
@@ -323,13 +335,6 @@ function tick(now) {
     game.enemies.update(dt);
     game.waves.update(dt);
     updateRadar(game);
-    // Smart auto re-picks continuously (aim moves, enemies move), but the
-    // UI store only hears about mutations — resync when the pick changes.
-    const pick = selectedType();
-    if (pick !== lastAutoPick) {
-      lastAutoPick = pick;
-      game.syncUI();
-    }
   }
   game.effects.update(dt);
   // Stage ambient motion (canopy sway), always on: the stage breathes even
@@ -365,16 +370,28 @@ window.__ARCHER = {
       bowX: game.player.bow.group.position.x,
       arrowCount: game.arrows.count,
       arrows: game.arrows.list.map((a) => ({
+        type: a.type,
         x: a.pos.x, y: a.pos.y, z: a.pos.z, // physics (aim-line) position
         visX: a.mesh.position.x, visY: a.mesh.position.y, visZ: a.mesh.position.z,
         trailPoints: a.trail.geometry.drawRange.count,
       })),
       trajectory: trajectoryHint.snapshot(),
+      trajectoryImpact: trajectoryHint.impact(),
       enemyCount: game.enemies.list.length,
       enemies: game.enemies.list.map((e) => ({
         type: e.type, x: e.mesh.position.x, z: e.mesh.position.z,
         hp: e.hp, state: e.state, frozen: e.frozen > 0, burning: e.burn > 0,
+        highlighted: e === trajectoryHint.target,
         hasCover: !!e.cover,
+        // Character-animation state (see models.js): walk/idle blend
+        // weight, mixer clock, and whether the attack clip is playing.
+        walkWeight: e.walkAmp,
+        animTime: e.mesh.userData.anim.mixer.time,
+        attacking: !!e.mesh.userData.anim.attack?.isRunning(),
+      })),
+      projectiles: game.enemies.projectiles.map((p) => ({
+        x: p.mesh.position.x, y: p.mesh.position.y, z: p.mesh.position.z,
+        spawnX: p.spawn.x, spawnY: p.spawn.y, spawnZ: p.spawn.z,
       })),
       radar: radarBlips(game),
       wave: game.waves.waveIndex,
@@ -406,9 +423,34 @@ window.__ARCHER = {
   giveAmmo: (type, n) => { game.stats.ammo[type] += n; game.syncUI(); },
   selectAmmo,
   setDropChance: (c) => { CONFIG.drops.chance = c; },
+  // Pin the simulation timestep (null restores wall-clock dt) — the
+  // walker-trap regressions are step-length-sensitive (see their comment
+  // block in tests/test_e2e.py).
+  setFixedDt: (v) => { fixedDt = v; },
+  setProjectileSpeed: (v) => { CONFIG.enemies.skeleton.projectileSpeed = v; },
   setHealChance: (c) => { CONFIG.drops.heal.chance = c; },
+  setFreezeBurstChance: (c) => { CONFIG.arrow.types.freezing.burst.chance = c; },
   killAll: () => {
     for (const e of [...game.enemies.list]) game.enemies.damage(e, 1e9);
+  },
+  // e2e helper: highest world-space vertex of enemy i's rendered model in
+  // its current pose — the top of the head the player actually sees.
+  // Skinning applied on the CPU: bones carry most of these rigs' transforms,
+  // so unskinned bounds land nowhere near the visible figure.
+  enemyVisualTop(i) {
+    const mesh = game.enemies.list[i].mesh;
+    mesh.updateMatrixWorld(true);
+    const v = new THREE.Vector3();
+    let top = -Infinity;
+    mesh.traverse((o) => {
+      if (!o.isMesh) return;
+      const pos = o.geometry.attributes.position;
+      for (let j = 0; j < pos.count; j++) {
+        o.getVertexPosition(j, v).applyMatrix4(o.matrixWorld);
+        if (v.y > top) top = v.y;
+      }
+    });
+    return top;
   },
   skipToWave: (n) => { game.waves.skipToWave(n); },
   start: (i = 0) => startGame(i),

@@ -2,12 +2,10 @@
 name = "imdb-dataset-builder"
 version = "0.1.0"
 description = "Large-scale IMDb data curation pipeline with optional Hugging Face publishing"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 
 dependencies = [
-    # [distributed] brings the PostgreSQL (asyncpg/psycopg2) + ClickHouse-server
-    # (clickhouse-connect) drivers the default distributed backend needs.
-    "aaiclick[distributed]",
+    "aaiclick>=0.0.34",
     "huggingface_hub>=0.20.0",
     "pandas>=2.0.0",
     "pyarrow>=14.0.0",

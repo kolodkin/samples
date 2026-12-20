@@ -5,7 +5,7 @@ export const CONFIG = {
   player: { hp: 100, pos: { x: 0, y: 3.2, z: 34 } },
   bow: {
     minSpeed: 20,
-    maxSpeed: 70,
+    maxSpeed: 95,
     power: { min: 0.2, max: 1, step: 0.1, initial: 0.6 }, // +/- adjusted shot power
     // Shot animation timing (s): string snap on release, empty-bow reload,
     // then the new arrow rides the string back out to the power draw.
@@ -19,13 +19,23 @@ export const CONFIG = {
     lifetime: 6,
     radius: 0.12,
     headshotMult: 2,
+    autoMissLimit: 3, // consecutive misses before auto drops back to the free arrow
+
     types: {
       // Specials are declared strongest-first: that order is the auto-fire
-      // priority (main.js spends the first type in stock on every shot).
+      // priority (after a hit, autoType in main.js spends the first type
+      // in stock).
       normal:    { damage: 34, color: 0xd8c9a3 },
       exploding: { damage: 20, color: 0xff7733, radius: 5, aoeDamage: 55 },
-      freezing:  { damage: 18, color: 0x66ddff, freezeTime: 3, shatterMult: 2 },
-      burning:   { damage: 15, color: 0xff4422, dps: 9, burnTime: 4, spreadRadius: 2.5 },
+      lightning: { damage: 22, color: 0xffe14d, chainDamage: 16, radius: 8,
+                   jolts: { min: 2, max: 5 } },
+      freezing:  { damage: 18, color: 0x66ddff, freezeTime: 3, shatterMult: 2,
+                   // random snow-powder detonation (ArrowSystem.snowburst)
+                   burst: { chance: 0.25, radius: 4 } },
+      // split: diving back through `height` fans the arrow into `count`,
+      // the outer ones tilted `angle` rad off the line (see SPEC.md).
+      burning:   { damage: 15, color: 0xff4422, dps: 9, burnTime: 4, spreadRadius: 2.5,
+                   split: { height: 5, count: 5, angle: 0.16 } },
     },
   },
   touch: {
@@ -57,42 +67,34 @@ export const CONFIG = {
     spawnInterval: 0.8,  // stagger between spawns within a wave
   },
   // Five-stage arc, easiest first. A stage's wave count is its waves array
-  // length. The volcano finale is exactly the pre-redesign desert table —
-  // the difficulty ceiling of the whole game.
+  // length (1 → 2 → 2 → 3 → 3). Rounds are deliberately short: the late
+  // arc adds waves but keeps each one smaller than the forest/desert
+  // waves — its difficulty comes from the mix (ogres, skeleton pairs)
+  // and the speed multiplier, not from headcount.
   stages: {
     meadow:  { speedMult: 0.8, waves: [
-      { goblin: 2 },
-      { goblin: 3 },
-      { goblin: 4 },
+      { goblin: 5 },
     ] },
     forest:  { speedMult: 0.9, waves: [
       { goblin: 3, skeleton: 1 },
-      { goblin: 4, skeleton: 1 },
       { goblin: 4, skeleton: 2 },
-      { goblin: 5, skeleton: 2 },
     ] },
     desert:  { speedMult: 1.0, dropMult: 1.1, healMult: 1.2,
                grant: { freezing: 10 }, waves: [
       { goblin: 4, skeleton: 2 },
-      { goblin: 5, skeleton: 2 },
       { goblin: 5, skeleton: 2, ogre: 1 },
-      { goblin: 6, skeleton: 3, ogre: 1 },
     ] },
     iceberg: { speedMult: 1.1, dropMult: 1.25, healMult: 1.3,
                grant: { exploding: 15, freezing: 10 }, waves: [
-      { goblin: 5, skeleton: 2 },
-      { goblin: 6, skeleton: 2 },
-      { goblin: 6, skeleton: 2, ogre: 1 },
-      { goblin: 7, skeleton: 3, ogre: 1 },
-      { goblin: 7, skeleton: 3, ogre: 2 },
+      { goblin: 2, skeleton: 1 },
+      { goblin: 2, skeleton: 1, ogre: 1 },
+      { goblin: 3, skeleton: 1, ogre: 1 },
     ] },
     volcano: { speedMult: 1.15, dropMult: 1.25, healMult: 1.4,
                grant: { exploding: 20, freezing: 10 }, waves: [
-      { goblin: 6, skeleton: 2 },
-      { goblin: 8, skeleton: 2 },
-      { goblin: 8, skeleton: 3, ogre: 1 },
-      { goblin: 10, skeleton: 3, ogre: 1 },
-      { goblin: 10, skeleton: 4, ogre: 2 },
+      { goblin: 3, skeleton: 1 },
+      { goblin: 2, skeleton: 2, ogre: 1 },
+      { goblin: 2, skeleton: 1, ogre: 2 },
     ] },
   },
 };

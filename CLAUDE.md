@@ -18,7 +18,8 @@ example_projects/<name>/
 - `__main__.py` imports and calls `main()` from `__init__.py`
 - `<name>.sh` is the user-facing entry point — `cd`s to its own directory, runs `python -m <name>`
 - Shell scripts use `PYTHON="${PYTHON:-uv run python}"` for dual-mode support (monorepo or standalone)
-- Orchestration projects: `.sh` registers the job, starts worker, polls status, stops worker
+- Orchestration projects run in local mode: `unset AAICLICK_CH_URL AAICLICK_SQL_URL`, `python -m aaiclick setup`, start `local start`, then `python -m aaiclick run-job <name>.<job_func> --progress "$@"`
+  - No custom flag parsing or poll loops — callers pass job kwargs as `--set KEY=VALUE` (JSON-typed)
 - Each example project should have a `report.py` file containing final report printout logic
 - The `@job` function returns the terminal task directly (e.g. `return report`) — the framework auto-discovers all upstream tasks via the dependency graph; `report.py` is only responsible for the printout
 - Always prefer `Object.markdown()` for rendering tables in `report.py` — avoid custom table rendering logic
@@ -48,3 +49,12 @@ READMEs are included in the docs site via `docs/example_projects.md` using `pymd
 ## SPEC.md (optional)
 
 Add a `SPEC.md` next to `README.md` when a project has technical details worth recording but that don't fit the minimal README convention — e.g. operations catalog, measurement methodology, per-library optimizations, schema choices, performance tradeoffs. Keep README minimal; let SPEC.md carry depth.
+
+## Response Style (shortify)
+
+Apply devpowers shortify principles to your own chat responses:
+
+- Cut wordiness: no filler ("It is important to note that", "In order to"), no restating the question, no summarizing what you just said.
+- Kill redundancy: say each thing once; don't echo code or file content already shown.
+- Prefer short bullet lists over paragraphs for enumerable facts.
+- Skip preamble and closing pleasantries; lead with the answer.

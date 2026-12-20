@@ -30,12 +30,13 @@ function useStore(store) {
 }
 
 // Quiver slots in HUD order — also the digit-key order (main.js derives its
-// key map from this). 'auto' is a mode, not an ammo type: it picks per shot
-// from the battlefield (see autoType in main.js), so it has no count.
+// key map from this). 'auto' is a mode, not an ammo type: it follows the
+// player's accuracy (see autoType in main.js), so it has no count.
 export const SLOTS = [
   ['auto', 'Auto', '✨'],
   ['normal', 'Normal', '🏹'],
   ['exploding', 'Explode', '💥'],
+  ['lightning', 'Lightning', '⚡'],
   ['freezing', 'Freeze', '❄️'],
   ['burning', 'Burn', '🔥'],
 ];
@@ -106,7 +107,6 @@ function Hud({ s, actions }) {
         `)}
       </div>
       ${s.touch && html`<${TouchControls} actions=${actions} />`}
-      <div class="crosshair"><div class="power-ring" /></div>
     </div>`;
 }
 
@@ -123,10 +123,13 @@ function Screens({ s, actions }) {
   if (s.screen === 'title') {
     return html`
       <${Screen} testid="title-screen" title="ARCHER">
-        <p>Click to take aim, then click to shoot. Set power with the +/− buttons (or +/− keys). The ✨ Auto slot picks the arrow the shot deserves — specials for packs and ogres, the free arrow for stragglers; click a quiver slot (or press 1–5) to choose the arrow yourself.</p>
-        <p>On touch: drag to aim, the 🏹 button shoots.</p>
+        <p class="controls" data-testid="controls">${s.touch
+          ? html`Drag to aim, 🏹 shoots.`
+          : 'Click to aim, click to shoot.'}</p>
+        <p>Power: +/− buttons (or keys). ✨ Auto picks your best arrow — pick a slot (or 1–${SLOTS.length}) to choose yourself.</p>
         <p data-testid="best">Best: ${s.best.score} pts, stage ${s.best.stage}/${s.totalStages}</p>
         <button data-testid="start-btn" onClick=${actions.start}>Start</button>
+        <p class="credits" data-testid="credits">Monsters by Quaternius & KayKit — CC0</p>
       <//>`;
   }
   if (s.screen === 'paused') {

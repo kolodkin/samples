@@ -38,9 +38,12 @@ def _shot(page, name):
     page.screenshot(path=str(SHOTS / f"{name}.png"))
 
 
-def _drop_and_shoot_pickup(page, shot_name=None):
-    """Kill an inert goblin, shoot the pickup it drops, return the pickup."""
-    page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', 0, 32, true)")
+def _drop_and_shoot_pickup(page, shot_name=None, spawn=True):
+    """Kill everything on the field (spawning an inert goblin first unless
+    the test already parked exactly one enemy), shoot the pickup that
+    drops, and return it."""
+    if spawn:
+        page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', 0, 32, true)")
     page.evaluate("() => window.__ARCHER.killAll()")
     page.wait_for_function("() => window.__ARCHER.state.pickupCount === 1", timeout=2000)
     pickup = page.evaluate("() => window.__ARCHER.state.pickups[0]")
@@ -51,11 +54,21 @@ def _drop_and_shoot_pickup(page, shot_name=None):
     return pickup
 
 
-def _spawn_cluster(page):
-    """Three inert goblins bunched inside the exploding blast radius, on the
-    boot aim line (the player looks dead ahead along -z)."""
-    for x, z in ((0, 20), (1.5, 19), (-1.5, 21)):
-        page.evaluate(f"() => window.__ARCHER.spawnEnemy('goblin', {x}, {z}, true)")
+def _arm_auto(page, shot="0, 0.65, 26"):
+    """Land a shot that damages an inert goblin at (0, 26) so Auto arms
+    (last shot hit). Obstacles are cleared first so the shot line is
+    guaranteed. The goblin (40 hp) survives the hit and stays on the
+    field. `shot` is the fireAt argument list — the default is a free
+    arrow into the body; pass e.g. "3, 0, 26, 'exploding'" for a ground
+    burst beside it."""
+    page.evaluate("() => window.__ARCHER.setObstacles([])")
+    page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', 0, 26, true)")
+    page.evaluate(f"() => window.__ARCHER.fireAt({shot})")
+    page.wait_for_function(
+        "() => window.__ARCHER.state.arrowCount === 0"
+        " && window.__ARCHER.state.enemies[0].hp < 40",
+        timeout=5000,
+    )
 
 
 def test_boot_renders(server_url, page):
@@ -99,10 +112,24 @@ def test_each_stage_builds(server_url, page):
         _shot(page, f"stage-{name}")
 
 
+def test_stage_layout_dresses_widescreen_flanks(server_url, page):
+    # The camera FOV is vertical, so a widescreen desktop sees ~3x the
+    # horizontal ground of a portrait phone. The core scatter is bounded to
+    # the play arena (|x| <= 36); without flank dressing the extra width
+    # shows bare ground. Every stage must place props beyond that bound on
+    # BOTH sides.
+    for name in ("meadow", "forest", "desert", "iceberg", "volcano"):
+        page.goto(server_url + f"/?autostart=1&seed=3&stage={name}&waves=0")
+        _wait_ready(page)
+        xs = [o["x"] for o in page.evaluate("() => window.__ARCHER.state.obstacles")]
+        assert max(xs) > 36, f"{name}: right flank bare (max x {max(xs):.1f})"
+        assert min(xs) < -36, f"{name}: left flank bare (min x {min(xs):.1f})"
+
+
 def test_perch_visible_underfoot(server_url, page):
     # The platform under the archer must read as a platform: the pixel at the
     # player's feet (the perch top cap) differs from the open terrain nearby.
-    for name in ("forest", "desert", "iceberg"):
+    for name in ("forest", "desert", "iceberg", "volcano"):
         page.goto(server_url + f"/?autostart=1&seed=3&stage={name}&waves=0")
         _wait_ready(page)
         perch = page.evaluate("() => window.__ARCHER.pixelAt(0.5, 0.97)")
@@ -149,8 +176,8 @@ def test_trajectory_hint_ends_at_ground_impact(server_url, page):
     page.goto(server_url + BOOT)
     _wait_ready(page)
     # Default aim: horizontal from the perch (0, 3.2, 34) at 60% power
-    # (speed 50), origin nudged 0.7 forward. Analytic ballistic impact:
-    # 3.2 - 7.5 t^2 = 0.05 -> t = 0.648 s -> z = 33.3 - 50 t = 0.9.
+    # (speed 65), origin nudged 0.7 forward. Analytic ballistic impact:
+    # 3.2 - 7.5 t^2 = 0.05 -> t = 0.648 s -> z = 33.3 - 65 t = -8.8.
     dots = page.evaluate("() => window.__ARCHER.state.trajectory")
     # The preview stops at the ground instead of filling its dot budget…
     assert 0 < len(dots) < 24
@@ -159,9 +186,38 @@ def test_trajectory_hint_ends_at_ground_impact(server_url, page):
     assert len(ground) == 1
     assert dots[-1]["y"] <= 0.06
     # The landing dot sits near the analytic impact point.
-    assert abs(dots[-1]["z"] - 0.9) < 2
+    assert abs(dots[-1]["z"] - -8.8) < 2
     assert abs(dots[-1]["x"]) < 0.1
+    # The gentle impact marker sits on the lane's landing dot.
+    imp = page.evaluate("() => window.__ARCHER.state.trajectoryImpact")
+    assert imp["kind"] == "ground"
+    assert imp["y"] <= 0.06
+    assert abs(imp["z"] - dots[-1]["z"]) < 0.01
     _shot(page, "trajectory-hint")
+
+
+def test_trajectory_hint_marks_enemy_impact(server_url, page):
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    # Bare battlefield: the default arc lands on the ground.
+    assert page.evaluate("() => window.__ARCHER.state.trajectoryImpact")["kind"] == "ground"
+    # Park an inert ogre across the arc (the default aim crosses z=10 at
+    # y≈2.2, inside the ogre's 2.5-tall hit spheres): the lane now dies on
+    # the ogre and the marker turns into the enemy cue.
+    page.evaluate("() => window.__ARCHER.spawnEnemy('ogre', 0, 10, true)")
+    page.wait_for_function(
+        "() => window.__ARCHER.state.trajectoryImpact"
+        " && window.__ARCHER.state.trajectoryImpact.kind === 'enemy'",
+        timeout=5000,
+    )
+    state = page.evaluate("() => window.__ARCHER.state")
+    imp = state["trajectoryImpact"]
+    assert abs(imp["z"] - 10) < 3
+    # The lane stopped at the ogre instead of running through to the ground.
+    assert state["trajectory"][-1]["y"] > 0.5
+    # The cue is the ogre itself: warmed by the aim highlight.
+    assert state["enemies"][0]["highlighted"] is True
+    _shot(page, "trajectory-hit-marker")
 
 
 def test_click_locks_pointer_then_fires(server_url, page):
@@ -286,6 +342,44 @@ def test_headshot_double_damage_and_bonus(server_url, page):
     assert page.evaluate("() => window.__ARCHER.state.score") == 150
 
 
+def test_headshot_lands_at_the_visible_head(server_url, page):
+    # Regression for the glTF model swap: aiming at the head the player
+    # SEES must strike the config head sphere. The spheres are fixed at
+    # c.height, so this holds only while each model is scaled to its
+    # skinned standing height — the unskinned bind-pose box that models.js
+    # once measured rendered the goblin ~2× and the ogre ~2.6× oversized,
+    # parking the visible head metres above the hitbox: every aimed
+    # headshot whiffed.
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.setPlayerHp(10000)")
+    page.evaluate("() => window.__ARCHER.setObstacles([])")
+    page.evaluate("() => window.__ARCHER.setDropChance(0)")
+    # (type, hp, config headRadius). Aim one head-radius below the model's
+    # visible top: the middle of the face on all three figures.
+    for etype, hp, head_r in (("goblin", 40, 0.28),
+                              ("skeleton", 60, 0.26),
+                              ("ogre", 220, 0.45)):
+        page.evaluate(f"() => window.__ARCHER.spawnEnemy('{etype}', 0, 26, true)")
+        page.wait_for_timeout(400)  # idle pose settles
+        top = page.evaluate("() => window.__ARCHER.enemyVisualTop(0)")
+        page.evaluate(f"() => window.__ARCHER.fireAt(0, {top - head_r}, 26)")
+        page.wait_for_function("() => window.__ARCHER.state.arrowCount === 0", timeout=5000)
+        state = page.evaluate("() => window.__ARCHER.state")
+        # A normal arrow to the head deals 34*2=68: it one-shots the goblin
+        # (40) and skeleton (60) — a body hit (34) would not — and leaves
+        # the ogre at exactly 220-68.
+        if etype == "ogre":
+            assert state["enemies"][0]["hp"] == 220 - 68, (
+                f"ogre visible-head shot at y={top - head_r:.2f} "
+                f"dealt {220 - state['enemies'][0]['hp']} damage, expected 68")
+        else:
+            assert state["enemyCount"] == 0, (
+                f"{etype} (hp {hp}) survived a visible-head shot at "
+                f"y={top - head_r:.2f} (model top {top:.2f})")
+        page.evaluate("() => window.__ARCHER.killAll()")
+
+
 def test_goblin_advances_hits_once_and_despawns(server_url, page):
     page.goto(server_url + BOOT)
     _wait_ready(page)
@@ -331,6 +425,129 @@ def test_obstacle_blocks_player_arrow(server_url, page):
     state = page.evaluate("() => window.__ARCHER.state")
     assert state["enemyCount"] == 1
     assert state["enemies"][0]["hp"] == 40
+
+
+def test_goblin_walks_around_obstacle_not_through(server_url, page):
+    # Walkers must collide with obstacles: a goblin heading for the player
+    # slides around a trunk on its path instead of clipping through it.
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.setPlayerHp(10000)")
+    # One fat trunk dead on the line from the spawn to the player (0, 3.2, 34).
+    # The goblin's zigzag weave (~±0.5 m) cannot sidestep a 1.5 m radius, so
+    # any interior frame means it walked through. Track the deepest
+    # penetration every frame: our rAF callback registers after the game
+    # loop, so it samples post-tick positions.
+    page.evaluate(
+        """() => {
+          window.__ARCHER.setObstacles([{ x: 0, z: 22, radius: 1.5, height: 6 }]);
+          window.__ARCHER.spawnEnemy('goblin', 0, 10);
+          window.__minGap = Infinity;
+          const track = () => {
+            const e = window.__ARCHER.state.enemies[0];
+            if (e) {
+              window.__minGap = Math.min(
+                window.__minGap, Math.hypot(e.x, e.z - 22) - 1.5);
+            }
+            requestAnimationFrame(track);
+          };
+          track();
+        }"""
+    )
+    # Collision must not strand it either: it still reaches the player,
+    # lands its one strike, and despawns.
+    page.wait_for_function("() => window.__ARCHER.state.enemyCount === 0", timeout=45000)
+    assert page.evaluate("() => window.__ARCHER.state.hp") == 10000 - 10
+    # Its 0.55 m body circle never entered the trunk (slack for spawn-frame
+    # sampling and float noise).
+    assert page.evaluate("() => window.__minGap") > 0.2
+
+
+def test_goblin_routes_around_a_wall_of_obstacles(server_url, page):
+    # Regression: several pillars in a row with overlapping edges form a
+    # wall whose concave pockets are stable equilibria for the slide
+    # push-out — a walker heading straight at the player wedges between
+    # two circles and jitters in place forever (the iceberg pillar-line
+    # stall). It must route around the wall's end instead.
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.setPlayerHp(10000)")
+    page.evaluate(
+        """() => {
+          window.__ARCHER.setObstacles([
+            { x: -2.8, z: 22, radius: 1.5, height: 6 },
+            { x: 0,    z: 22, radius: 1.5, height: 6 },
+            { x: 2.8,  z: 22, radius: 1.5, height: 6 },
+          ]);
+          window.__ARCHER.spawnEnemy('goblin', 0, 12);
+        }"""
+    )
+    # Around the wall (~10 m of detour) and on to the player: one strike,
+    # then it despawns. Generous wall-clock timeout for SwiftShader (see
+    # the skeleton-volley test).
+    page.wait_for_function("() => window.__ARCHER.state.enemyCount === 0", timeout=60000)
+    assert page.evaluate("() => window.__ARCHER.state.hp") == 10000 - 10
+
+
+# The two walker-trap regressions below pin layouts lifted from live runs
+# (seed-9 and seed-129 forest scatters) where an advancing skeleton wedged
+# behind a tree pair forever, permanently hidden — the wave could not be
+# cleared and the game was stuck. Success criterion for both: the enemy
+# eventually holds a position with a clear XZ line from the player, i.e. it
+# is hittable (shared with the buried-peek test below). Both traps are
+# step-length-sensitive — a 60 Hz device locks in while SwiftShader's long
+# clamped frames jostle free — so the tests pin the 60 Hz step (setFixedDt).
+
+EXPOSED_PREDICATE = """() => {
+  const P = { x: 0, z: 34 };
+  const e = window.__ARCHER.state.enemies[0];
+  const dx = e.x - P.x, dz = e.z - P.z;
+  return !window.__ARCHER.state.obstacles.some((o) => {
+    const t = Math.max(0, Math.min(1,
+      ((o.x - P.x) * dx + (o.z - P.z) * dz) / (dx * dx + dz * dz)));
+    return Math.hypot(P.x + t * dx - o.x, P.z + t * dz - o.z) < o.radius;
+  });
+}"""
+
+
+def _walker_escapes_trap(server_url, page, obstacles, spawn):
+    """Boot at the pinned 60 Hz step, build the trap layout, and require
+    the skeleton to come out hittable."""
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.setPlayerHp(10000)")
+    page.evaluate(
+        """(a) => {
+          window.__ARCHER.setFixedDt(1 / 60);
+          window.__ARCHER.setObstacles(a.obstacles);
+          window.__ARCHER.spawnEnemy('skeleton', a.x, a.z);
+        }""",
+        {"obstacles": obstacles, "x": spawn[0], "z": spawn[1]},
+    )
+    page.wait_for_function(EXPOSED_PREDICATE, timeout=90000)
+
+
+def test_skeleton_escapes_a_tree_pair_across_its_lane(server_url, page):
+    # Regression: two trees whose padded edges sat right at the steering
+    # lookahead horizon made the lane sample clear for a frame between
+    # blocks; each clear frame reset the committed detour side and the
+    # re-decision flipped it, so the skeleton shuttled left-right between
+    # the trees forever, hidden from the player — the wave never cleared.
+    _walker_escapes_trap(server_url, page, [
+        {"x": -14.97, "z": -1.23, "radius": 1.5, "height": 6},
+        {"x": -12.58, "z": -2.09, "radius": 1.5, "height": 6},
+    ], (-17, -10))
+
+
+def test_skeleton_is_not_pinned_in_a_tree_wedge(server_url, page):
+    # Regression: hugging one tree of a wedge while the desired lane's
+    # first blocker was the *other* tree, the committed tangent pointed
+    # straight into the hugged tree — the push-out cancelled every step
+    # and the skeleton jittered in place forever, hidden from the player.
+    _walker_escapes_trap(server_url, page, [
+        {"x": 6.37, "z": 10.24, "radius": 1.5, "height": 6},
+        {"x": 10.95, "z": 5.43, "radius": 1.5, "height": 6},
+    ], (9, 1))
 
 
 def test_player_death_shows_game_over(server_url, page):
@@ -391,19 +608,7 @@ def test_skeleton_peek_is_never_buried_by_neighbor_trees(server_url, page):
     )
     # The archer must eventually hold a position with a clear line to the
     # player — i.e. it is hittable at least once per hide/peek cycle.
-    page.wait_for_function(
-        """() => {
-          const P = { x: 0, z: 34 };
-          const e = window.__ARCHER.state.enemies[0];
-          const dx = e.x - P.x, dz = e.z - P.z;
-          return !window.__ARCHER.state.obstacles.some((o) => {
-            const t = Math.max(0, Math.min(1,
-              ((o.x - P.x) * dx + (o.z - P.z) * dz) / (dx * dx + dz * dz)));
-            return Math.hypot(P.x + t * dx - o.x, P.z + t * dz - o.z) < o.radius;
-          });
-        }""",
-        timeout=30000,
-    )
+    page.wait_for_function(EXPOSED_PREDICATE, timeout=30000)
 
 
 def test_skeleton_shoots_the_player(server_url, page):
@@ -412,9 +617,94 @@ def test_skeleton_shoots_the_player(server_url, page):
     page.evaluate("() => window.__ARCHER.spawnEnemy('skeleton', 0, 12)")
     # Peek/shoot cycle is ~3.4 s game time; several volleys land within ~20 s.
     # Wall-clock headroom on top: SwiftShader renders ~15 fps with the shadow
-    # pass, and the dt clamp (0.05 s) makes game time run slower than wall
-    # time below 20 fps.
-    page.wait_for_function("() => window.__ARCHER.state.hp < 100", timeout=45000)
+    # pass (slower still with the skinned characters), and the dt clamp
+    # (0.05 s) makes game time run slower than wall time below 20 fps.
+    page.wait_for_function("() => window.__ARCHER.state.hp < 100", timeout=90000)
+
+
+def test_skeleton_bolt_leaves_the_crossbow(server_url, page):
+    # Bolts spawn at the crossbow socketed in the hand bone, not at the head
+    # hit-sphere center. With no obstacles the archer engages standing still
+    # at its spawn point, so its head center is exactly (0, 1.6, 26) — the
+    # hand offset shows up as a nonzero distance from that point. The bolt
+    # is slowed to 6 m/s so the screenshot catches it in flight beside the
+    # archer (at the stock 20 m/s it is meters downrange by the first poll
+    # that sees it; the recorded spawn keeps the assertion exact either way).
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.setPlayerHp(10000)")
+    page.evaluate("() => window.__ARCHER.setObstacles([])")
+    page.evaluate("() => window.__ARCHER.setProjectileSpeed(6)")
+    page.evaluate("() => window.__ARCHER.spawnEnemy('skeleton', 0, 26)")
+    bolt = page.wait_for_function(
+        "() => window.__ARCHER.state.projectiles[0] ?? null", timeout=45000
+    ).json_value()
+    _shot(page, "skeleton-shooting")
+    d = (
+        bolt["spawnX"] ** 2 + (bolt["spawnY"] - 1.6) ** 2 + (bolt["spawnZ"] - 26) ** 2
+    ) ** 0.5
+    # Clearly off the head center, but still within arm's reach of the model.
+    assert 0.15 < d < 1.5
+
+
+# Animated character models (web/models.js): every enemy is a rigged CC0
+# glTF figure driven by an AnimationMixer. The walk clip's weight and
+# timeScale follow the distance actually covered each frame (no
+# foot-sliding), so a standing enemy idles instead of pacing in place.
+# state.enemies exposes walkWeight (walk/idle blend), animTime (mixer
+# clock), and attacking (the archer's Throw clip).
+
+
+def test_walking_goblin_plays_its_walk_animation(server_url, page):
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.setPlayerHp(10000)")
+    page.evaluate("() => window.__ARCHER.setObstacles([])")
+    page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', 0, -10)")
+    # The walk clip blends in as it advances...
+    page.wait_for_function(
+        "() => { const e = window.__ARCHER.state.enemies[0];"
+        "  return e && e.walkWeight > 0.8; }",
+        timeout=20000,
+    )
+    _shot(page, "goblin-walking")
+    # ...and the mixer clock advances with it (the animation is running).
+    t0 = page.evaluate("() => window.__ARCHER.state.enemies[0].animTime")
+    page.wait_for_function(
+        f"() => {{ const e = window.__ARCHER.state.enemies[0];"
+        f"  return e && e.animTime > {t0} + 0.2; }}",
+        timeout=10000,
+    )
+
+
+def test_inert_dummy_idles_without_walking(server_url, page):
+    # The walk blend is distance-driven: a dummy that never moves stays on
+    # its idle clip instead of walking in place — but it still animates.
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', 0, 26, true)")
+    page.wait_for_timeout(800)
+    enemy = page.evaluate("() => window.__ARCHER.state.enemies[0]")
+    assert enemy["walkWeight"] < 0.05
+    t0 = enemy["animTime"]
+    page.wait_for_function(
+        f"() => window.__ARCHER.state.enemies[0].animTime > {t0} + 0.2", timeout=10000
+    )
+
+
+def test_skeleton_plays_attack_clip_while_peeking(server_url, page):
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.setPlayerHp(10000)")
+    page.evaluate("() => window.__ARCHER.spawnEnemy('skeleton', 0, 12)")
+    # Entering a peek winds up the Throw clip, so the release lands when
+    # shoot() looses the bolt mid-peek.
+    page.wait_for_function(
+        "() => { const e = window.__ARCHER.state.enemies[0];"
+        "  return e && e.state === 'peek' && e.attacking; }",
+        timeout=45000,
+    )
+    _shot(page, "skeleton-aiming")
 
 
 def test_exploding_arrow_splashes_the_group(server_url, page):
@@ -456,6 +746,80 @@ def test_freezing_arrow_halts_advance_then_thaws(server_url, page):
     )
 
 
+# Snowburst: a freezing arrow rolls CONFIG.arrow.types.freezing.burst.chance
+# on any impact; success freezes every enemy in burst.radius with zero
+# damage. Tests pin the roll via setFreezeBurstChance (config is read at
+# use time).
+
+
+def test_snowburst_ground_shot_freezes_the_pack(server_url, page):
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.setObstacles([])")
+    page.evaluate("() => window.__ARCHER.setFreezeBurstChance(1)")
+    # Two dummies inside the burst radius (4) of the ground impact, one
+    # far outside it.
+    page.evaluate("() => window.__ARCHER.spawnEnemy('ogre', -2, 26, true)")
+    page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', 2, 26, true)")
+    page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', 12, 26, true)")
+    page.evaluate("() => window.__ARCHER.fireAt(0, 0, 26, 'freezing')")
+    page.wait_for_function(
+        "() => window.__ARCHER.state.enemies.filter((e) => e.frozen).length === 2",
+        timeout=5000,
+    )
+    _shot(page, "snowburst-pack")  # while the powder hangs and tints are on
+    state = page.evaluate("() => window.__ARCHER.state")
+    by_x = {round(e["x"]): e for e in state["enemies"]}
+    assert by_x[-2]["frozen"] and by_x[2]["frozen"]
+    assert not by_x[12]["frozen"]
+    # Pure control: the burst damaged nobody.
+    assert by_x[-2]["hp"] == 220 and by_x[2]["hp"] == 40 and by_x[12]["hp"] == 40
+
+
+def test_snowburst_zero_chance_ground_shot_is_a_dud(server_url, page):
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.setObstacles([])")
+    page.evaluate("() => window.__ARCHER.setFreezeBurstChance(0)")
+    page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', 2, 26, true)")
+    page.evaluate("() => window.__ARCHER.fireAt(0, 0, 26, 'freezing')")
+    page.wait_for_function("() => window.__ARCHER.state.arrowCount === 0", timeout=5000)
+    enemy = page.evaluate("() => window.__ARCHER.state.enemies[0]")
+    assert not enemy["frozen"] and enemy["hp"] == 40
+
+
+def test_snowburst_direct_hit_freezes_without_shatter(server_url, page):
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.setFreezeBurstChance(1)")
+    page.evaluate("() => window.__ARCHER.spawnEnemy('ogre', 0, 26, true)")
+    page.evaluate("() => window.__ARCHER.fireAt(0, 1.25, 26, 'freezing')")
+    page.wait_for_function(
+        "() => window.__ARCHER.state.enemies[0] && window.__ARCHER.state.enemies[0].frozen",
+        timeout=5000,
+    )
+    # Exactly the direct body hit landed (220 - 18): the burst's freeze
+    # never shattered — damage precedes freeze, and the burst itself
+    # deals none.
+    assert page.evaluate("() => window.__ARCHER.state.enemies[0].hp") == 220 - 18
+
+
+def test_snowburst_ground_freeze_arms_auto(server_url, page):
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.giveAmmo('freezing', 5)")
+    page.evaluate("() => window.__ARCHER.setObstacles([])")
+    page.evaluate("() => window.__ARCHER.setFreezeBurstChance(1)")
+    page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', 2, 26, true)")
+    # Ground burst beside the goblin: zero damage, but the freeze counts
+    # as a hit — the shot materially affected an enemy, so Auto arms.
+    page.evaluate("() => window.__ARCHER.fireAt(0, 0, 26, 'freezing')")
+    page.wait_for_function(
+        "() => window.__ARCHER.state.enemies[0].frozen", timeout=5000
+    )
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "freezing"
+
+
 def test_burning_arrow_ticks_and_spreads(server_url, page):
     page.goto(server_url + BOOT)
     _wait_ready(page)
@@ -479,81 +843,219 @@ def test_burning_arrow_ticks_and_spreads(server_url, page):
     _shot(page, "burning-spread")  # both ogres alight
 
 
-# Smart auto: the ✨ mode reads the battlefield per shot — a special is
-# spent only where it pays for itself (cluster, ogre, spreadable pair);
-# stragglers and empty skies get the free normal arrow. The player at
-# (0, 3.2, 34) boots aiming dead ahead along -z, so enemies spawned near
-# x=0 sit on the aim line.
+# The burning arrow's mid-air split (see SPEC.md). The no-split guard is
+# test_burning_arrow_ticks_and_spreads above: its close-range flat shot
+# stays below the split height and still ignites on a direct hit.
 
 
-def test_auto_conserves_specials_on_a_lone_target(server_url, page):
+def test_burning_lob_splits_into_a_volley(server_url, page):
     page.goto(server_url + BOOT)
     _wait_ready(page)
-    page.evaluate("() => window.__ARCHER.giveAmmo('exploding', 5)")
+    # Arm auto with freezing in stock, so the volley's aggregated verdict
+    # is observable on state.selected afterwards.
     page.evaluate("() => window.__ARCHER.giveAmmo('freezing', 5)")
-    page.evaluate("() => window.__ARCHER.giveAmmo('burning', 5)")
-    # A full quiver but nothing aimed at: the free arrow is up.
-    assert page.evaluate("() => window.__ARCHER.state.selected") == "normal"
-    # A lone goblin is not worth a special either.
-    page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', 0, 20, true)")
+    _arm_auto(page)
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "freezing"
+    # A minimum-power lob at far bare ground arcs above the split height.
+    page.evaluate("() => window.__ARCHER.fireAt(0, 0, -20, 'burning', 0.2)")
+    page.wait_for_function("() => window.__ARCHER.state.arrowCount > 1", timeout=5000)
+    state = page.evaluate("() => window.__ARCHER.state")
+    assert state["arrowCount"] == 5  # CONFIG.arrow.types.burning.split.count
+    assert all(a["type"] == "burning" for a in state["arrows"])
+    _shot(page, "burning-volley")
+    # Five fragments into bare ground resolve as ONE missed shot, advancing
+    # the miss streak by one, not five: auto stays armed...
+    page.wait_for_function("() => window.__ARCHER.state.arrowCount === 0", timeout=5000)
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "freezing"
+    # ...until two more misses complete the streak of three.
+    _miss(page)
+    _miss(page)
     assert page.evaluate("() => window.__ARCHER.state.selected") == "normal"
 
 
-def test_auto_picks_exploding_for_a_cluster(server_url, page):
+def test_burning_volley_rains_fire_on_a_cluster(server_url, page):
     page.goto(server_url + BOOT)
     _wait_ready(page)
-    page.evaluate("() => window.__ARCHER.giveAmmo('exploding', 1)")
-    _spawn_cluster(page)
-    assert page.evaluate("() => window.__ARCHER.state.selected") == "exploding"
-    _shot(page, "auto-picks-exploding-for-cluster")
-
-
-def test_auto_picks_freezing_for_an_ogre(server_url, page):
-    page.goto(server_url + BOOT)
-    _wait_ready(page)
-    page.evaluate("() => window.__ARCHER.giveAmmo('exploding', 5)")
+    page.evaluate("() => window.__ARCHER.setObstacles([])")
     page.evaluate("() => window.__ARCHER.giveAmmo('freezing', 5)")
-    # A lone ogre: freezing (shatter setup), not exploding — no cluster.
-    page.evaluate("() => window.__ARCHER.spawnEnemy('ogre', 0, 20, true)")
+    # A pack of tanks straddling the landing zone (ogres soak the burn).
+    for x, z in ((0, -20), (1.8, -20), (-1.8, -20), (0, -17.5), (0, -22.5)):
+        page.evaluate(f"() => window.__ARCHER.spawnEnemy('ogre', {x}, {z}, true)")
+    page.evaluate("() => window.__ARCHER.fireAt(0, 0, -20, 'burning', 0.2)")
+    page.wait_for_function("() => window.__ARCHER.state.arrowCount > 1", timeout=5000)
+    # The center fragment holds the aim line into the pack; whoever it
+    # strikes ignites, and the burn chains between neighbors.
+    page.wait_for_function(
+        "() => window.__ARCHER.state.enemies.some((e) => e.burning)", timeout=5000
+    )
+    _shot(page, "burning-volley-cluster")
+    # One shot, one verdict: the volley damaged someone, so auto arms.
+    page.wait_for_function("() => window.__ARCHER.state.arrowCount === 0", timeout=5000)
     assert page.evaluate("() => window.__ARCHER.state.selected") == "freezing"
 
 
-def test_auto_picks_burning_for_a_spreadable_pair(server_url, page):
+def test_lightning_arrow_chains_within_radius(server_url, page):
     page.goto(server_url + BOOT)
     _wait_ready(page)
-    page.evaluate("() => window.__ARCHER.giveAmmo('burning', 5)")
-    # Two goblins within the burn spread radius of each other.
-    page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', 0.8, 20, true)")
-    page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', -0.8, 20, true)")
-    assert page.evaluate("() => window.__ARCHER.state.selected") == "burning"
+    page.evaluate("() => window.__ARCHER.setPlayerHp(10000)")
+    # A cluster inside the jolt radius (8 m) and one goblin parked far
+    # beyond every possible hop. The jolt count is a seeded-random roll,
+    # but its floor is 2, so with exactly two candidates in reach the
+    # outcome is the same for every roll.
+    for x, z in ((0, 32), (3, 32), (-3, 30), (12, 20)):
+        page.evaluate(f"() => window.__ARCHER.spawnEnemy('goblin', {x}, {z}, true)")
+    page.evaluate("() => window.__ARCHER.fireAt(0, 0.65, 32, 'lightning')")
+    page.wait_for_function("() => window.__ARCHER.state.arrowCount === 0", timeout=5000)
+    enemies = page.evaluate("() => window.__ARCHER.state.enemies")
+    by_x = {round(e["x"]): e["hp"] for e in enemies}
+    assert by_x[0] == 40 - 22    # direct body strike
+    assert by_x[3] == 40 - 16    # first jolt: nearest neighbor
+    assert by_x[-3] == 40 - 16   # second jolt: chain floor covers it too
+    assert by_x[12] == 40        # out of every jolt's reach: untouched
+    _shot(page, "lightning-chain")
 
 
-def test_auto_skips_burning_when_fire_cannot_spread(server_url, page):
+# Hit/miss auto: the ✨ mode rides the player's accuracy. A shot that
+# damaged at least one enemy arms it — the next auto shot spends the best
+# special in stock, strongest-first in CONFIG declaration order (exploding
+# → freezing → burning). Three consecutive shots that hurt nobody disarm
+# it back to the free normal arrow (a hit resets the streak), so a stray
+# shot doesn't bench a hot streak but a cold streak never drains the
+# quiver. Shooting a pickup is neutral. The player at (0, 3.2, 34) boots
+# aiming dead ahead along -z, so enemies spawned near x=0 sit on the aim
+# line.
+
+
+def _miss(page):
+    """Fire an arrow into bare ground away from everything — hurts nobody."""
+    page.evaluate("() => window.__ARCHER.fireAt(12, 0, 20)")
+    page.wait_for_function("() => window.__ARCHER.state.arrowCount === 0", timeout=5000)
+
+
+def test_auto_starts_on_the_basic_arrow(server_url, page):
     page.goto(server_url + BOOT)
     _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.giveAmmo('exploding', 5)")
+    page.evaluate("() => window.__ARCHER.giveAmmo('freezing', 5)")
     page.evaluate("() => window.__ARCHER.giveAmmo('burning', 5)")
-    # Nearer goblin on the aim line; its only neighbor is about to freeze.
-    page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', 0.8, 22, true)")
-    page.evaluate("() => window.__ARCHER.spawnEnemy('goblin', -0.8, 20.5, true)")
-    assert page.evaluate("() => window.__ARCHER.state.selected") == "burning"
-    # Ice quenches fire: a frozen neighbor can't catch, so burning no
-    # longer pays and auto falls back to the free arrow.
-    page.evaluate("() => window.__ARCHER.fireAt(-0.8, 0.65, 20.5, 'freezing')")
-    page.wait_for_function(
-        "() => window.__ARCHER.state.enemies.some(e => e.frozen)", timeout=3000
-    )
+    # A full quiver and even a target in the sights: no hit landed yet, so
+    # the free arrow is up.
+    page.evaluate("() => window.__ARCHER.spawnEnemy('ogre', 0, 20, true)")
     assert page.evaluate("() => window.__ARCHER.state.selected") == "normal"
 
 
-def test_auto_spends_the_picked_special_and_falls_back(server_url, page):
+def test_auto_arms_best_special_after_a_hit(server_url, page):
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.giveAmmo('freezing', 5)")
+    page.evaluate("() => window.__ARCHER.giveAmmo('burning', 5)")
+    _arm_auto(page)
+    # The hit armed auto: the strongest special in stock is up next.
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "freezing"
+    _shot(page, "auto-armed-after-hit")
+    # Stronger specials entering stock outrank it immediately, in CONFIG
+    # declaration order: lightning over freezing, exploding over lightning.
+    page.evaluate("() => window.__ARCHER.giveAmmo('lightning', 1)")
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "lightning"
+    page.evaluate("() => window.__ARCHER.giveAmmo('exploding', 1)")
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "exploding"
+
+
+def test_auto_disarms_to_basic_after_three_consecutive_misses(server_url, page):
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.giveAmmo('freezing', 5)")
+    _arm_auto(page)
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "freezing"
+    # Two arrows into bare ground: still armed — misses only count in threes.
+    _miss(page)
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "freezing"
+    _miss(page)
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "freezing"
+    # The third consecutive miss disarms: back to the free arrow.
+    _miss(page)
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "normal"
+
+
+def test_auto_hit_resets_the_miss_streak(server_url, page):
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.giveAmmo('freezing', 5)")
+    _arm_auto(page)
+    _miss(page)
+    _miss(page)
+    # A hit two misses into the streak wipes it clean...
+    page.evaluate("() => window.__ARCHER.fireAt(0, 0.65, 26)")
+    page.wait_for_function("() => window.__ARCHER.state.arrowCount === 0", timeout=5000)
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "freezing"
+    # ...so the next two misses don't disarm; only a fresh three do.
+    _miss(page)
+    _miss(page)
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "freezing"
+    _miss(page)
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "normal"
+
+
+def test_auto_counts_exploding_splash_as_a_hit(server_url, page):
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.giveAmmo('freezing', 5)")
+    # Ground burst beside the goblin: no direct strike, but the splash
+    # reaches it — that counts as a hit and arms auto.
+    _arm_auto(page, shot="3, 0, 26, 'exploding'")
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "freezing"
+
+
+def test_auto_treats_an_empty_splash_as_a_miss(server_url, page):
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.giveAmmo('freezing', 5)")
+    _arm_auto(page)
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "freezing"
+    # An exploding arrow bursting far from everyone damages nobody: a miss —
+    # three of them in a row disarm auto.
+    for _ in range(3):
+        page.evaluate("() => window.__ARCHER.fireAt(-15, 0, 15, 'exploding')")
+        page.wait_for_function("() => window.__ARCHER.state.arrowCount === 0", timeout=5000)
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "normal"
+
+
+def test_auto_ignores_pickup_shots(server_url, page):
+    page.goto(server_url + BOOT)
+    _wait_ready(page)
+    page.evaluate("() => window.__ARCHER.setDropChance(1)")
+    page.evaluate("() => window.__ARCHER.setHealChance(1)")  # potion: stock untouched
+    page.evaluate("() => window.__ARCHER.giveAmmo('freezing', 5)")
+    _arm_auto(page)
+    # Shoot down the drop the armed goblin leaves behind: collecting a
+    # pickup is neutral — it neither arms nor disarms auto.
+    _drop_and_shoot_pickup(page, spawn=False)
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "freezing"
+
+
+def test_auto_resets_to_basic_on_stage_start(server_url, page):
+    # Iceberg grants exploding+freezing at stage start; auto still opens cold.
+    page.goto(server_url + "/?autostart=1&seed=42&waves=0&stage=iceberg")
+    _wait_ready(page)
+    assert page.evaluate("() => window.__ARCHER.state.ammo.exploding") == 15
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "normal"
+    _arm_auto(page)
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "exploding"
+    # Retry restores the stage-start snapshot AND the cold start.
+    page.evaluate("() => window.__ARCHER.retryStage()")
+    assert page.evaluate("() => window.__ARCHER.state.ammo.exploding") == 15
+    assert page.evaluate("() => window.__ARCHER.state.selected") == "normal"
+
+
+def test_auto_falls_back_when_the_special_runs_dry(server_url, page):
     page.goto(server_url + BOOT)
     _wait_ready(page)
     _lock_pointer(page)
     page.evaluate("() => window.__ARCHER.giveAmmo('exploding', 1)")
-    _spawn_cluster(page)
+    _arm_auto(page)
     assert page.evaluate("() => window.__ARCHER.state.selected") == "exploding"
-    # The shot spends the exploding arrow; the stock is dry, so the next
-    # pick is the free normal arrow even though the cluster still stands.
+    # The shot spends the last exploding arrow; auto is still armed but the
+    # quiver is dry, so the next pick is the free normal arrow.
     page.mouse.click(640, 360)
     page.wait_for_function("() => window.__ARCHER.state.ammo.exploding === 0", timeout=2000)
     assert page.evaluate("() => window.__ARCHER.state.selected") == "normal"
@@ -571,7 +1073,8 @@ def test_manual_selection_pins_type_until_dry(server_url, page):
     assert page.evaluate("() => window.__ARCHER.state.selected") == "burning"
     page.mouse.click(640, 360)
     page.wait_for_function("() => window.__ARCHER.state.ammo.burning === 0", timeout=2000)
-    # The pinned type ran dry: unpinned back to auto's battlefield pick.
+    # The pinned type ran dry: unpinned back to auto (never armed: no hit
+    # has landed, so the free arrow is up).
     state = page.evaluate("() => window.__ARCHER.state")
     assert state["mode"] == "auto"
     assert state["selected"] == "normal"
@@ -608,6 +1111,9 @@ def test_digit_keys_select_ammo(server_url, page):
     assert page.evaluate("() => window.__ARCHER.state.mode") == "normal"
     page.keyboard.press("Digit3")
     assert page.evaluate("() => window.__ARCHER.state.mode") == "exploding"
+    page.evaluate("() => window.__ARCHER.giveAmmo('lightning', 1)")
+    page.keyboard.press("Digit4")
+    assert page.evaluate("() => window.__ARCHER.state.mode") == "lightning"
     page.keyboard.press("Digit1")
     assert page.evaluate("() => window.__ARCHER.state.mode") == "auto"
 
@@ -615,19 +1121,19 @@ def test_digit_keys_select_ammo(server_url, page):
 def test_wave_one_spawns_meadow_mix(server_url, page):
     page.goto(server_url + "/?autostart=1&seed=42")  # waves ON, default stage
     _wait_ready(page)
-    # Meadow wave 1 = 2 goblins, staggered by spawnInterval.
-    page.wait_for_function("() => window.__ARCHER.state.enemyCount === 2", timeout=15000)
+    # Meadow's single wave = 5 goblins, staggered by spawnInterval.
+    page.wait_for_function("() => window.__ARCHER.state.enemyCount === 5", timeout=15000)
     assert page.evaluate("() => window.__ARCHER.state.wave") == 1
     types = page.evaluate("() => window.__ARCHER.state.enemies.map(e => e.type)")
-    assert types == ["goblin"] * 2
+    assert types == ["goblin"] * 5
 
 
 def test_skip_to_wave(server_url, page):
-    page.goto(server_url + "/?autostart=1&seed=42")
+    page.goto(server_url + "/?autostart=1&seed=42&stage=iceberg")
     _wait_ready(page)
     page.evaluate("() => window.__ARCHER.skipToWave(3)")
-    # Meadow wave 3 (its last) = 4 goblins.
-    page.wait_for_function("() => window.__ARCHER.state.enemyCount === 4", timeout=15000)
+    # Iceberg wave 3 (its last) = 3 goblins + 1 skeleton + 1 ogre.
+    page.wait_for_function("() => window.__ARCHER.state.enemyCount === 5", timeout=15000)
     assert page.evaluate("() => window.__ARCHER.state.wave") == 3
 
 
@@ -663,7 +1169,7 @@ def _clear_final_wave(page, wave):
     page.evaluate("() => window.__ARCHER.setDropChance(0)")
     page.evaluate("() => window.__ARCHER.setPlayerHp(10000)")
     page.evaluate(f"() => window.__ARCHER.skipToWave({wave})")
-    # Generous timeout: 16-enemy final waves spawn over ~13 game seconds,
+    # Generous timeout: final-wave spawns stagger over several game seconds,
     # stretched further by the dt clamp (see the skeleton-volley test).
     page.wait_for_function(
         """() => {
@@ -674,10 +1180,10 @@ def _clear_final_wave(page, wave):
     )
 
 
-def test_meadow_clears_after_three_waves_then_forest(server_url, page):
+def test_meadow_clears_after_one_wave_then_forest(server_url, page):
     page.goto(server_url + "/?autostart=1&seed=42")  # default stage: meadow
     _wait_ready(page)
-    _clear_final_wave(page, 3)  # meadow has only 3 waves
+    _clear_final_wave(page, 1)  # meadow is a single-wave round
     assert page.evaluate("() => window.__ARCHER.state.screen") == "stageClear"
     _shot(page, "stage-clear-screen")
     page.evaluate("() => window.__ARCHER.nextStage()")
@@ -687,17 +1193,17 @@ def test_meadow_clears_after_three_waves_then_forest(server_url, page):
     assert state["hp"] == 100  # HP refills between stages
 
 
-def test_forest_clears_after_four_waves(server_url, page):
+def test_forest_clears_after_two_waves(server_url, page):
     page.goto(server_url + "/?autostart=1&seed=42&stage=forest")
     _wait_ready(page)
-    _clear_final_wave(page, 4)  # forest has 4 waves in the 5-stage arc
+    _clear_final_wave(page, 2)  # forest has 2 waves in the 5-stage arc
     assert page.evaluate("() => window.__ARCHER.state.screen") == "stageClear"
 
 
 def test_volcano_final_wave_wins_the_game(server_url, page):
     page.goto(server_url + "/?autostart=1&seed=42&stage=volcano")
     _wait_ready(page)
-    _clear_final_wave(page, 5)  # volcano is the last stage: clearing it wins
+    _clear_final_wave(page, 3)  # volcano is the last stage: clearing it wins
     assert page.evaluate("() => window.__ARCHER.state.screen") == "victory"
     # The victory banner quotes the game's real stage count, not a literal.
     total = page.evaluate("() => window.__ARCHER.state.totalStages")
@@ -880,10 +1386,10 @@ def test_quiver_highlights_the_auto_selected_arrow(server_url, page):
     # Auto mode: the ✨ slot and the arrow it picked highlight together.
     expect(page.get_by_test_id("slot-auto")).to_have_class(re.compile(r"\bactive\b"))
     expect(page.get_by_test_id("slot-normal")).to_have_class(re.compile(r"\bactive\b"))
-    # A stocked special lights up once the battlefield calls for it — the
-    # HUD follows the smart pick as enemies appear, not just on shots.
+    # A stocked special lights up the moment a hit arms auto — the HUD
+    # follows the armed pick, not just slot clicks.
     page.evaluate("() => window.__ARCHER.giveAmmo('exploding', 1)")
-    _spawn_cluster(page)
+    _arm_auto(page)
     expect(page.get_by_test_id("slot-exploding")).to_have_class(re.compile(r"\bactive\b"))
 
 
@@ -896,8 +1402,8 @@ def test_quiver_slot_click_pins_ammo(server_url, page):
     assert page.evaluate("() => window.__ARCHER.state.mode") == "burning"
     expect(page.get_by_test_id("slot-burning")).to_have_class(re.compile(r"\bactive\b"))
     expect(page.get_by_test_id("slot-auto")).not_to_have_class(re.compile(r"\bactive\b"))
-    # Clicking ✨ hands the choice back to auto's battlefield pick (an empty
-    # field: the free normal arrow).
+    # Clicking ✨ hands the choice back to auto (no hit landed yet: the
+    # free normal arrow).
     page.get_by_test_id("slot-auto").dispatch_event("pointerdown")
     assert page.evaluate("() => window.__ARCHER.state.mode") == "auto"
     expect(page.get_by_test_id("slot-auto")).to_have_class(re.compile(r"\bactive\b"))
@@ -938,7 +1444,12 @@ def test_title_screen_and_start_button(server_url, page):
     page.goto(server_url + "/?seed=1&waves=0")  # no autostart: land on the title
     _wait_ready(page)
     expect(page.get_by_test_id("title-screen")).to_be_visible()
+    expect(page.get_by_test_id("credits")).to_contain_text("Quaternius & KayKit — CC0")
     _shot(page, "title-screen")
+    # Portrait phone: the compact @media styles kick in below 520px width.
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(page.get_by_test_id("credits")).to_be_visible()
+    _shot(page, "title-screen-mobile")
     page.get_by_test_id("start-btn").click()
     page.wait_for_function("() => window.__ARCHER.state.screen === 'playing'", timeout=5000)
     expect(page.get_by_test_id("hud")).to_be_visible()
@@ -969,13 +1480,13 @@ def test_hud_reflects_score_ammo_and_selection(server_url, page):
     expect(page.get_by_test_id("score")).to_have_text("150")
     page.evaluate("() => window.__ARCHER.giveAmmo('freezing', 4)")
     expect(page.get_by_test_id("ammo-freezing")).to_have_text("4")
-    # An ogre in the sights makes freezing the auto pick, and the HUD shows it.
-    page.evaluate("() => window.__ARCHER.spawnEnemy('ogre', 0, 20, true)")
+    # The headshot kill above armed auto: with freezing now in stock it is
+    # the pick, and the HUD shows it.
     expect(page.get_by_test_id("slot-freezing")).to_have_class(re.compile(r"\bactive\b"))
     _shot(page, "hud-auto-freezing-pick")
-    # Wave counter shows the current stage's own wave count (forest: 4).
+    # Wave counter shows the current stage's own wave count (forest: 2).
     expect(page.get_by_test_id("wave")).to_contain_text("forest")
-    expect(page.get_by_test_id("wave")).to_contain_text("/4")
+    expect(page.get_by_test_id("wave")).to_contain_text("/2")
 
 
 def test_radar_tracks_enemies(server_url, page):

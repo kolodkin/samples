@@ -1,72 +1,37 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
-import { segClosest, obstacleHit } from './geom.js';
+import { segClosest, obstacleHit, pushOutOfObstacles, firstBlockingObstacle } from './geom.js';
 import { setShadows } from './relief.js';
+import { buildEnemyModel } from './models.js';
 
-function lambert(color) { return new THREE.MeshLambertMaterial({ color }); }
-
-// Builders return a Group whose base sits at y=0; collision spheres are
-// derived from config (bodyRadius/height/headRadius), not from the meshes.
-// Deliberately smooth flat tints (no relief-mottle treatment): monsters must
-// pop against the textured terrain and props, not blend into them.
-function buildGoblin(c) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(c.bodyRadius * 0.7, c.bodyRadius, c.height * 0.75, 8),
-    lambert(c.color),
-  );
-  body.position.y = c.height * 0.375;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(c.headRadius, 8, 6), lambert(0x5ea34c));
-  head.position.y = c.height;
-  g.add(body, head);
-  for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.25, 4), lambert(0x5ea34c));
-    ear.position.set(s * c.headRadius, c.height + 0.1, 0);
-    ear.rotation.z = -s * 1.2;
-    g.add(ear);
-  }
-  return g;
-}
-
-function buildOgre(c) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(c.bodyRadius * 0.8, c.bodyRadius, c.height * 0.8, 8),
-    lambert(c.color),
-  );
-  body.position.y = c.height * 0.4;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(c.headRadius, 8, 6), lambert(0x8a765f));
-  head.position.y = c.height;
-  g.add(body, head);
-  for (const s of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.3, c.height * 0.6, 0.3), lambert(c.color));
-    arm.position.set(s * (c.bodyRadius + 0.18), c.height * 0.5, 0);
-    g.add(arm);
-  }
-  return g;
-}
-
-function buildSkeleton(c) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.22, 0.3, c.height * 0.8, 6), lambert(c.color),
-  );
-  body.position.y = c.height * 0.4;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(c.headRadius, 8, 6), lambert(0xe8e4d8));
-  head.position.y = c.height;
-  const bow = new THREE.Mesh(
-    new THREE.TorusGeometry(0.3, 0.03, 5, 16, Math.PI), lambert(0x6b4a2f),
-  );
-  bow.position.set(0.35, c.height * 0.65, 0.1);
-  bow.rotation.y = Math.PI / 2;
-  g.add(body, head, bow);
-  return g;
-}
-
-const BUILDERS = { goblin: buildGoblin, ogre: buildOgre, skeleton: buildSkeleton };
+const perpXZ = (v) => new THREE.Vector3(-v.z, 0, v.x);
 
 const PROJ_GRAVITY = 4; // m/s² drop on skeleton projectiles (shoot() compensates)
 const PROJ_RADIUS = 0.09; // skeleton projectile: mesh size and collision pad
+
+// Walker steering (steerAround): lane lookahead (m); clearance margin over
+// the push-out resting distance (pushOutOfObstacles parks a hugging walker
+// at exactly obstacle.radius + bodyRadius); outward bias that keeps a
+// detour from grazing back into the circle it rounds.
+const STEER_LOOKAHEAD = 4;
+const STEER_CLEARANCE = 0.1;
+const STEER_OUT_BIAS = 0.25;
+// Deadlock guards on the committed detour side (rationale in SPEC.md,
+// Enemies): sustained-clear time (s) before the side expires; the pinned
+// test window (s) and the net-travel fraction under which it trips; how
+// long (s) a stuck flip's side is preferred on re-commits; consecutive
+// pinned windows before a cul-de-sac retreat, and its length (s).
+const STEER_CLEAR_TIME = 0.5;
+const STEER_STUCK_WINDOW = 1.0;
+const STEER_STUCK_RATIO = 0.4; // wall-following nets well above this; shuttles net below
+const STEER_PREFER_TIME = 4;
+const STEER_RETREAT_AFTER = 2;
+const STEER_RETREAT_TIME = 0.8;
+
+// Cover acceptance margin (m): a peek line that only grazes a neighbor
+// obstacle is no cover — the walker never occupies the exact peek point,
+// so a zero-margin line leaves the archer camping effectively buried.
+const PEEK_LOS_PAD = 0.3;
 
 export class EnemySystem {
   constructor(game) {
@@ -77,7 +42,7 @@ export class EnemySystem {
 
   spawn(type, x, z, inert = false) {
     const c = CONFIG.enemies[type];
-    const mesh = BUILDERS[type](c);
+    const mesh = buildEnemyModel(type, c);
     mesh.position.set(x, 0, z);
     setShadows(mesh);
     this.game.scene.add(mesh);
@@ -85,9 +50,15 @@ export class EnemySystem {
       type, c, mesh, hp: c.hp, state: 'advance', inert,
       frozen: 0, burn: 0, burnSpreadTimer: 0,
       coverTimer: 0, cover: null, hasShot: false,
+      detourSide: 0, laneClear: 0, sidePrefer: 0, sidePreferT: 0,
+      stuckStreak: 0, retreatT: 0,
+      windowT: 0, wantedAcc: 0, anchor: new THREE.Vector3(x, 0, z),
       peekSide: this.game.rng.random() < 0.5 ? -1 : 1,
       bobT: this.game.rng.range(0, Math.PI * 2),
+      walkAmp: 0, aimBlend: 0, moved: 0,
     };
+    // Desync animation cycles across a wave without an extra rng draw.
+    mesh.userData.anim.mixer.update(e.bobT);
     this.list.push(e);
     return e;
   }
@@ -150,24 +121,91 @@ export class EnemySystem {
 
   speedOf(e) { return e.c.speed * CONFIG.stages[this.game.stage].speedMult; }
 
+  // No pathfinding: a walker whose lane is blocked follows the blocking
+  // obstacle's tangent instead, and detourSide sticks so a wall is
+  // followed to its end. Expiring the side takes a sustained clear lane —
+  // on single clear frames mid-detour a re-decision flip-flops a walker
+  // in place between two trees forever (see SPEC.md and the trap
+  // regression tests).
+  steerAround(e, dir, dist, dt) {
+    const pos = e.mesh.position;
+    const o = firstBlockingObstacle(
+      pos, dir, Math.min(STEER_LOOKAHEAD, dist),
+      e.c.bodyRadius + STEER_CLEARANCE, this.game.obstacles,
+    );
+    if (!o) {
+      e.laneClear += dt;
+      if (e.laneClear >= STEER_CLEAR_TIME) e.detourSide = 0;
+      return dir;
+    }
+    e.laneClear = 0;
+    const radial = new THREE.Vector3(pos.x - o.x, 0, pos.z - o.z).normalize();
+    if (!e.detourSide) { // turn toward the nearer tangent, then commit
+      e.detourSide = e.sidePreferT > 0 ? e.sidePrefer
+        : (radial.x * dir.z - radial.z * dir.x >= 0 ? 1 : -1);
+    }
+    return perpXZ(radial).multiplyScalar(e.detourSide)
+      .addScaledVector(radial, STEER_OUT_BIAS).normalize();
+  }
+
   moveToward(e, target, dt, speed) {
     const pos = e.mesh.position;
     const dir = new THREE.Vector3(target.x - pos.x, 0, target.z - pos.z);
     const dist = dir.length();
     if (dist < 0.05) return;
     dir.normalize();
-    pos.addScaledVector(dir, Math.min(dist, speed * dt));
-    e.mesh.rotation.y = Math.atan2(dir.x, dir.z);
+    let step;
+    if (e.retreatT > 0) { // backing out of a cul-de-sac (see trackWedgePin)
+      e.retreatT -= dt;
+      step = dir.negate();
+    } else {
+      step = this.steerAround(e, dir, dist, dt);
+    }
+    const len = Math.min(dist, speed * dt);
+    pos.addScaledVector(step, len);
+    e.moved += len; // feeds the walk cycle (animateRig)
+    e.mesh.rotation.y = Math.atan2(step.x, step.z);
+  }
+
+  // Wedge-pin escape: a committed tangent can drive into a hugged neighbor
+  // the desired lane never crosses — the push-out cancels the step and the
+  // walker jitters in place forever. Wanting to walk but netting almost no
+  // ground over a window is the one reliable signature; a pinned walker
+  // flips its detour side, and repeated pins back it out of the pocket
+  // (see SPEC.md and the trap regression tests).
+  trackWedgePin(e, dt) {
+    e.sidePreferT = Math.max(0, e.sidePreferT - dt);
+    e.wantedAcc += e.moved;
+    e.windowT += dt;
+    if (e.windowT < STEER_STUCK_WINDOW) return;
+    const net = e.anchor.distanceTo(e.mesh.position);
+    if (e.detourSide && e.wantedAcc > 0.1 && net < e.wantedAcc * STEER_STUCK_RATIO) {
+      e.stuckStreak += 1;
+      e.detourSide = -e.detourSide;
+      e.laneClear = 0;
+      e.sidePrefer = e.detourSide;
+      e.sidePreferT = STEER_PREFER_TIME;
+      if (e.stuckStreak >= STEER_RETREAT_AFTER) {
+        e.retreatT = STEER_RETREAT_TIME;
+        e.stuckStreak = 0;
+      }
+    } else {
+      e.stuckStreak = 0;
+    }
+    e.anchor.copy(e.mesh.position);
+    e.windowT = 0;
+    e.wantedAcc = 0;
   }
 
   update(dt) {
     const playerPos = this.game.camera.position;
     for (const e of [...this.list]) {
       e.bobT += dt * 6;
+      e.moved = 0;
       if (e.frozen > 0) {
         e.frozen -= dt;
         if (e.frozen <= 0) this.setTint(e, 0x000000);
-        continue; // frozen solid: no movement, no attacks
+        continue; // frozen solid: no movement, no attacks — pose holds mid-stride
       }
       if (e.burn > 0) {
         e.burn -= dt;
@@ -180,10 +218,43 @@ export class EnemySystem {
         if (e.type === 'skeleton') this.updateArcher(e, dt, playerPos);
         else this.updateMelee(e, dt, playerPos);
         if (!this.list.includes(e)) continue; // spent itself on a melee hit
+        // Walkers cannot clip through obstacles; the footprint is the
+        // body circle (not the fatter bodyRadius() arrow hit-sphere).
+        pushOutOfObstacles(e.mesh.position, e.c.bodyRadius, this.game.obstacles);
+        this.trackWedgePin(e, dt); // measures the post-push position
       }
-      e.mesh.position.y = Math.abs(Math.sin(e.bobT)) * 0.07; // visual bob only
+      this.animateRig(e, dt, playerPos);
     }
     this.updateProjectiles(dt, playerPos);
+  }
+
+  // Drive the character's AnimationMixer (models.js): walking and idle
+  // crossfade on an eased weight, and the walk clip's timeScale is set
+  // from the distance actually covered this frame, so footfalls track
+  // ground speed and feet never slide. Frozen enemies skip this entirely
+  // (update() continues before it), holding their pose mid-stride.
+  // Archers square up toward the player while peeking — moveToward faces
+  // the strafe direction, which reads wrong with a drawn crossbow.
+  animateRig(e, dt, playerPos) {
+    const anim = e.mesh.userData.anim;
+    const ease = Math.min(1, dt * 8);
+    e.walkAmp += ((e.moved > 1e-4 ? 1 : 0) - e.walkAmp) * ease;
+    anim.walk.setEffectiveWeight(e.walkAmp);
+    anim.idle.setEffectiveWeight(1 - e.walkAmp);
+    if (dt > 0 && e.moved > 0) {
+      anim.walk.setEffectiveTimeScale((e.moved / dt) / anim.walkRef);
+    }
+    if (e.type === 'skeleton') {
+      e.aimBlend += ((e.state === 'peek' ? 1 : 0) - e.aimBlend) * Math.min(1, dt * 6);
+      if (e.aimBlend > 0.02) {
+        const pos = e.mesh.position;
+        const yaw = Math.atan2(playerPos.x - pos.x, playerPos.z - pos.z);
+        let d = yaw - e.mesh.rotation.y;
+        d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; // shortest arc
+        e.mesh.rotation.y += d * e.aimBlend * ease;
+      }
+    }
+    anim.mixer.update(dt);
   }
 
   spreadBurn(e, dt) {
@@ -194,43 +265,12 @@ export class EnemySystem {
   }
 
   // Neighbors the fire can still catch: inside the spread radius, not
-  // already burning, not frozen (ice quenches fire). The one definition of
-  // "will burning pay off?" — the actual spread above and smart auto's
-  // pick (main.js autoType) must never disagree.
+  // already burning, not frozen (ice quenches fire).
   ignitable(e) {
     const r = CONFIG.arrow.types.burning.spreadRadius;
     return this.list.filter((other) => other !== e && other.burn <= 0
       && other.frozen <= 0
       && other.mesh.position.distanceTo(e.mesh.position) < r);
-  }
-
-  // Enemies within r of e, e itself included (smart auto's cluster check).
-  packSize(e, r) {
-    return this.list.filter(
-      (other) => other.mesh.position.distanceTo(e.mesh.position) < r,
-    ).length;
-  }
-
-  // The enemy under the crosshair: nearest along the aim ray, matched in
-  // the XZ plane only — pitch is arc compensation on long shots, so it
-  // must never unselect a target. The slack is a generous targeting cone
-  // for smart auto, not a hitbox.
-  aimedFrom(origin, dir, slack = 1.5) {
-    const flat = Math.hypot(dir.x, dir.z);
-    if (flat < 1e-6) return null; // aiming straight up or down
-    const dx = dir.x / flat, dz = dir.z / flat;
-    let best = null;
-    let bestT = Infinity;
-    for (const e of this.list) {
-      const ex = e.mesh.position.x - origin.x, ez = e.mesh.position.z - origin.z;
-      const t = ex * dx + ez * dz;
-      if (t <= 0 || t >= bestT) continue;
-      if (Math.abs(ex * dz - ez * dx) < e.c.bodyRadius + slack) {
-        best = e;
-        bestT = t;
-      }
-    }
-    return best;
   }
 
   updateMelee(e, dt, playerPos) {
@@ -244,13 +284,14 @@ export class EnemySystem {
       return;
     }
     // Advance with a slight weave (goblins zigzag; ogres lumber straight).
-    const dir = new THREE.Vector3(playerPos.x - pos.x, 0, playerPos.z - pos.z).normalize();
+    // The weave is a perpendicular offset on the target point, so
+    // moveToward stays the one walking (and steering) primitive.
+    const target = new THREE.Vector3(playerPos.x, 0, playerPos.z);
     if (e.type === 'goblin') {
-      const perp = new THREE.Vector3(-dir.z, 0, dir.x);
-      dir.addScaledVector(perp, Math.sin(e.bobT * 0.9) * 0.5).normalize();
+      const dir = new THREE.Vector3(playerPos.x - pos.x, 0, playerPos.z - pos.z).normalize();
+      target.addScaledVector(perpXZ(dir), Math.sin(e.bobT * 0.9) * 0.3 * flatDist);
     }
-    pos.addScaledVector(dir, this.speedOf(e) * dt);
-    e.mesh.rotation.y = Math.atan2(dir.x, dir.z);
+    this.moveToward(e, target, dt, this.speedOf(e));
   }
 
   updateArcher(e, dt, playerPos) {
@@ -271,7 +312,14 @@ export class EnemySystem {
     if (e.state === 'cover') {
       if (e.cover) this.moveToward(e, this.coverPoint(e.cover, playerPos), dt, speed);
       e.coverTimer -= dt;
-      if (e.coverTimer <= 0) { e.state = 'peek'; e.coverTimer = e.c.peekTime; e.hasShot = false; }
+      if (e.coverTimer <= 0) {
+        e.state = 'peek';
+        e.coverTimer = e.c.peekTime;
+        e.hasShot = false;
+        // Wind up the Throw clip now so the release lands mid-peek, when
+        // shoot() actually looses the bolt (at peekTime * 0.5).
+        e.mesh.userData.anim.playAttack?.();
+      }
     } else if (e.state === 'peek') {
       if (e.cover) this.moveToward(e, this.peekPoint(e.cover, e.peekSide, playerPos), dt, speed);
       if (!e.hasShot && e.coverTimer <= e.c.peekTime * 0.5) {
@@ -308,19 +356,21 @@ export class EnemySystem {
   }
 
   // First peek side of `cover` (preferring the archer's preset one) whose
-  // peek point still sees the player; 0 when both are buried.
+  // peek point still sees the player with PEEK_LOS_PAD to spare; 0 when
+  // both are buried.
   exposedPeekSide(e, cover, playerPos) {
     for (const side of [e.peekSide, -e.peekSide]) {
-      if (this.hasLineOfFire(e, this.peekPoint(cover, side, playerPos), playerPos)) return side;
+      if (this.hasLineOfFire(e, this.peekPoint(cover, side, playerPos), playerPos,
+        PEEK_LOS_PAD)) return side;
     }
     return 0;
   }
 
   // The one "can a shot get through from here" test for cover decisions:
   // sight line from the archer's head over `point` to the player.
-  hasLineOfFire(e, point, playerPos) {
+  hasLineOfFire(e, point, playerPos, pad = 0) {
     const head = new THREE.Vector3(point.x, e.c.height, point.z);
-    return !obstacleHit(head, playerPos, this.game.obstacles);
+    return !obstacleHit(head, playerPos, this.game.obstacles, pad);
   }
 
   coverPoint(cover, playerPos) {
@@ -331,12 +381,20 @@ export class EnemySystem {
   peekPoint(cover, side, playerPos) {
     const c = this.coverPoint(cover, playerPos);
     const away = new THREE.Vector3(cover.x - playerPos.x, 0, cover.z - playerPos.z).normalize();
-    const perp = new THREE.Vector3(-away.z, 0, away.x);
-    return c.addScaledVector(perp, side * (cover.radius + 0.5));
+    return c.addScaledVector(perpXZ(away), side * (cover.radius + 0.5));
+  }
+
+  // Where a shot leaves the model: the crossbow riding the hand socket
+  // (models.js stashes it as `muzzle`), in the pose the mixer last set —
+  // mid-Throw when shoot() fires. Falls back to the head sphere if a
+  // future archer model ships without a hand socket.
+  muzzlePoint(e) {
+    const m = e.mesh.userData.muzzle;
+    return m ? m.getWorldPosition(new THREE.Vector3()) : this.headCenter(e);
   }
 
   shoot(e, playerPos) {
-    const from = this.headCenter(e);
+    const from = this.muzzlePoint(e);
     const dir = new THREE.Vector3().subVectors(playerPos, from);
     const dist = dir.length();
     dir.normalize();
@@ -355,7 +413,10 @@ export class EnemySystem {
     mesh.castShadow = true; // the racing ground shadow telegraphs the arc
     mesh.position.copy(from);
     this.game.scene.add(mesh);
-    this.projectiles.push({ mesh, vel: dir.multiplyScalar(e.c.projectileSpeed), age: 0 });
+    this.projectiles.push({
+      mesh, vel: dir.multiplyScalar(e.c.projectileSpeed), age: 0,
+      spawn: from.clone(), // e2e: bolts are too fast to observe at frame 0
+    });
   }
 
   updateProjectiles(dt, playerPos) {
