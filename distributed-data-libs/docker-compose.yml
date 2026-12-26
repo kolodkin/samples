@@ -17,7 +17,8 @@ services:
   # --- engine sidecars ---
 
   clickhouse:
-    image: clickhouse/clickhouse-server:latest
+    # Pinned: 26.12.2.9 (:latest since 2026-12-20) never passes the health check.
+    image: clickhouse/clickhouse-server:26.11.20.21
     # /data mounted twice so both file:///data/... and CH's default
     # user_files path resolve to the same parquet file. aaiclick may use
     # either depending on which CH table function it picks under the hood.
