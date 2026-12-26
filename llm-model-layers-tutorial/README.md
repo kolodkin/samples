@@ -1,7 +1,19 @@
 How an LLM Works, From the Inside
 ---
 
-A hands-on Jupyter tutorial that demystifies transformer language models by building a tiny one from scratch in PyTorch and training it on the real [`tweet_eval`](https://huggingface.co/datasets/cardiffnlp/tweet_eval) sentiment dataset (3-class: negative / neutral / positive). It walks through every piece of jargon — tokenization, embeddings ("vectoring"), positional encoding, self-attention, multi-head attention, stacked layers, parameters, and logits — pausing at each step to inspect the actual tensors and reconcile the model's parameter count by hand. It ends with a short training loop and a held-out test evaluation (accuracy, precision/recall/F1, confusion matrix).
+A hands-on Jupyter tutorial that builds a tiny transformer from scratch in PyTorch and trains it to label real tweets from [`tweet_eval`](https://huggingface.co/datasets/cardiffnlp/tweet_eval) as negative, neutral or positive. Each step below is one notebook section; it prints the actual tensors, so you can follow a tweet such as "not good movie" from raw text to a sentiment prediction.
+
+0. **The core idea**: a model is a pile of numbers (parameters) arranged in layers, and training adjusts them. Here they are adjusted until a tweet goes in and its sentiment comes out.
+1. **The data**: 15,000 labelled tweets, split 80/10/10 into train, validation and test with the same class balance in each. "Always guess neutral" is the baseline the model has to beat.
+2. **Tokenization**: a tweet is lowercased and cut into words, `@handles` and `#hashtags`, and each one is replaced by its integer id. "not good movie" becomes 3 ids, padded with `<pad>` to 32; words never seen in training become `<unk>`.
+3. **Embeddings**: each id looks up its own row of 64 learnable numbers, so the tweet becomes a `32 x 64` grid. Training moves words used alike, such as "good" and "great", toward similar rows.
+4. **Positional encoding**: a second table adds a vector for "1st word", "2nd word" and so on. Without it "not good" and "good not" would look identical to the model.
+5. **Self-attention**: every word looks at every other word in the tweet and pulls in what is relevant. In the hand-checkable example "good" gives 67% of its attention to "not" and its vector turns negative.
+6. **From one head to a whole model**: 2 attention heads plus a small MLP make a block, and 2 blocks are stacked. The word vectors of a tweet are then averaged into one vector and a final layer turns it into 3 scores (logits), one per sentiment. Two tweets are traced shape by shape, and every parameter is counted by hand.
+7. **Before training**: all parameters are random, so the model guesses a tweet's sentiment right about 1 time in 3.
+8. **Training**: guess the sentiment of 64 tweets, measure how wrong the guesses are (loss), work out which way to move each parameter (`.backward()`), and move it a little. This repeats for 8 passes over the training tweets, keeping the model from the pass with the best validation loss.
+9. **The test set**: the 1,500 tweets held back until now give the final score: accuracy against the always-neutral baseline, precision/recall/F1 per sentiment, and a confusion matrix of which sentiments get mixed up.
+10. **Recap**: each piece of jargon (parameter, layer, embedding, attention, logits, training) is mapped to the thing it was in the tweet model, and to what changes in a real LLM.
 
 ```bash
 # Open in Colab:
