@@ -3,7 +3,7 @@ How an LLM Works, From the Inside
 
 A hands-on Jupyter tutorial that builds a tiny transformer from scratch in PyTorch and trains it to label real tweets from [`tweet_eval`](https://huggingface.co/datasets/cardiffnlp/tweet_eval) as negative, neutral or positive. Each step below is one notebook section; it prints the actual tensors, so you can follow a tweet such as "not good movie" from raw text to a sentiment prediction.
 
-0. **The core idea**: a model is a pile of numbers (parameters) arranged in layers, and training adjusts them. Here they are adjusted until a tweet goes in and its sentiment comes out.
+0. **The core idea**: a model is a pile of numbers (parameters) arranged in layers, and training adjusts them. Example: "not good movie" goes in and three scores come out, one each for negative, neutral and positive. With the starting random numbers the three are about equal (a coin toss); training changes the ~1.5M numbers bit by bit until the right score, here negative, is the highest.
 1. **The data**: 15,000 labelled tweets, split 80/10/10 into train, validation and test with the same class balance in each. "Always guess neutral" is the baseline the model has to beat.
 2. **Tokenization**: a tweet is lowercased and cut into words, `@handles` and `#hashtags`, and each one is replaced by its integer id. "not good movie" becomes 3 ids, padded with `<pad>` to 32; words never seen in training become `<unk>`.
 3. **Embeddings**: each id looks up its own row of 64 learnable numbers, so the tweet becomes a `32 x 64` grid. Training moves words used alike, such as "good" and "great", toward similar rows.
