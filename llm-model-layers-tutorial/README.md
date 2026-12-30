@@ -1,7 +1,15 @@
 How an LLM Works, From the Inside
 ---
 
-A hands-on Jupyter tutorial that builds a tiny transformer from scratch in PyTorch and trains it to label real tweets from [`tweet_eval`](https://huggingface.co/datasets/cardiffnlp/tweet_eval) as negative, neutral or positive. Each step below is one notebook section; it prints the actual tensors, so you can follow a tweet such as "not good movie" from raw text to a sentiment prediction.
+A hands-on Jupyter tutorial that uses a transformer for classification: a tweet goes in, and one of three sentiment classes (negative, neutral or positive) comes out. The transformer is built tiny and from scratch in PyTorch, and trained on real tweets from [`tweet_eval`](https://huggingface.co/datasets/cardiffnlp/tweet_eval).
+
+It has three parts, four layers in all:
+
+- **Embedding** (1 layer, steps 2 to 4): turns each of a tweet's 32 token ids into a vector of 64 numbers and stamps its position on it.
+- **Model** (2 layers, steps 5 and 6): two identical transformer blocks; in each, the words exchange information (attention) and are then processed one by one (MLP).
+- **Output head** (1 layer, step 6): averages the 32 vectors into one and maps it to 3 scores, one per class.
+
+By convention only the model's blocks are counted, so this is called a two-layer transformer. Each step below is one notebook section; it prints the actual tensors, so you can follow a tweet such as "not good movie" from raw text to a sentiment prediction.
 
 0. **The core idea**: a model is a pile of numbers (parameters) arranged in layers, and training adjusts them. Example: "not good movie" goes in and three scores come out, one each for negative, neutral and positive. With the starting random numbers the three are about equal (a coin toss); training changes the ~1.5M numbers bit by bit until the right score, here negative, is the highest.
 1. **The data**: 15,000 labelled tweets, split 80/10/10 into train, validation and test with the same class balance in each. Every tweet carries a label given by a person (negative, neutral or positive); that label is the ground truth the model learns from and is scored against. About 45% of the tweets are neutral, so answering "neutral" without reading the tweet is already right about 45% of the time. That is the floor: a model that scores no higher has learned nothing from the words.
