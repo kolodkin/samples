@@ -19,7 +19,7 @@ By convention only the model's blocks are counted, so this is called a two-layer
 5. **Self-attention**: every word looks at every other word in the tweet and pulls in what is relevant. In the hand-checkable example "good" gives 67% of its attention to "not" and its vector turns negative.
 6. **From one head to a whole model**: 2 attention heads plus a small MLP make a block, and 2 blocks are stacked. The word vectors of a tweet are then averaged into one vector and a final layer turns it into 3 scores (logits), one per sentiment. Two tweets are traced shape by shape, and every parameter is counted by hand.
 7. **Before training**: all parameters are random, so the model guesses a tweet's sentiment right about 1 time in 3.
-8. **Training**: guess the sentiment of 64 tweets, measure how wrong the guesses are (loss), work out which way to move each parameter (`.backward()`), and move it a little. This repeats for 8 passes over the training tweets. After each pass the model is scored on the 1,500 validation tweets, which are never used for the nudging: when that score stops improving while the training loss keeps falling, the model has started memorising the training tweets (here after pass 4). Early stopping keeps a copy of the model from the best pass and restores it at the end.
+8. **Training**: the loop that turns the random parameters into useful ones, 8 passes over the training tweets. See [Training in a nutshell](#training-in-a-nutshell) below.
 9. **The test set**: the 1,500 tweets held back until now give the final score: accuracy against the always-neutral baseline, precision/recall/F1 per sentiment, and a confusion matrix of which sentiments get mixed up.
 10. **Recap**: each piece of jargon (parameter, layer, embedding, attention, logits, training) is mapped to the thing it was in the tweet model, and to what changes in a real LLM.
 
@@ -30,3 +30,17 @@ By convention only the model's blocks are counted, so this is called a two-layer
 # Or run locally:
 jupyter lab llm-model-layers-tutorial/notebook.ipynb
 ```
+
+Training in a nutshell
+---
+
+One loop updates every parameter in the model, the embedding rows included:
+
+- **Start**: when the model is created, PyTorch fills every parameter with small random numbers. The rows for "good" and "terrible" begin as unrelated noise.
+- **Forward pass (guess)**: a batch of 64 tweets goes in. Each word's row is looked up, flows through the two blocks and the head, and three scores come out per tweet.
+- **Loss (grade)**: the scores are compared with the true labels, giving one number for how wrong the batch was.
+- **Blame (`.backward()`)**: PyTorch works out, for every parameter that was used, whether raising it would have made the loss smaller or larger.
+- **Nudge**: the optimizer moves each of those parameters a small step (learning rate 0.001) in the direction that lowers the loss.
+- **Repeat**: this happens for every batch, about 188 batches per pass over the 12,000 training tweets, for 8 passes. A common word like "the" is nudged thousands of times; a word seen once stays close to random.
+- **Validation check**: after each pass the model is scored on the 1,500 validation tweets, which are never used for the nudging. When that score stops improving while the training loss keeps falling, the model has started memorising the training tweets (here after pass 4).
+- **Early stopping**: a copy of the model from the best pass is kept and restored at the end.
