@@ -55,7 +55,7 @@ One tweet's path through the model, top to bottom. Every layer multiplies the tw
 | Position | Stamps each word with its place in the tweet, so order counts | 32 x 64 | 32 x 64 | X = X + **P** | **P** is 32 x 64 | 2,048 |
 | Attention: make q, k, v | Prepares three versions of each word: what it looks for, what it offers, what it passes on | 32 x 64 | Q, K, V: 32 x 64 each | Q = X·**Wq**, K = X·**Wk**, V = X·**Wv** | each **W** is 64 x 64 | 24,960 |
 | Attention: mix | Each word listens to the others and absorbs what is relevant, e.g. "good" takes in "not" | Q, K, V: 32 x 64 each | 32 x 64 | X = X + softmax(Q·Kᵀ / √d) · V · **Wo** | **Wo** is 64 x 64 | 8,320 |
-| MLP | Each word, on its own, works on what it just absorbed | 32 x 64 | 32 x 64 | X = X + GELU(X·**W1**)·**W2** | **W1** is 64 x 256, **W2** is 256 x 64 | 66,176 |
+| MLP | Turns each word's mix into a conclusion, without looking at other words: after attention "good" holds "good" + "not", and this step can turn that into "negative opinion" | 32 x 64 | 32 x 64 | X = X + GELU(X·**W1**)·**W2** | **W1** is 64 x 256, **W2** is 256 x 64 | 66,176 |
 | Normalisation | Keeps the numbers in a steady range so training doesn't blow up or stall | 32 x 64 | 32 x 64 | rescale each row, then X·**g** + **s** | **g** and **s** are 64 each, used 5 times | 640 |
 | Average | Squeezes all the real words into one vector for the whole tweet | 32 x 64 | 1 x 64 | t = mean of the real word rows | none | 0 |
 | Output head | Turns the tweet vector into one score per class; the highest wins | 1 x 64 | 1 x 3 | scores = t·**Wh** + **b** | **Wh** is 64 x 3, **b** is 3 | 195 |
