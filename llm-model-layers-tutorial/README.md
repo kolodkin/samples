@@ -15,7 +15,7 @@ By convention only the model's blocks are counted, so this is called a two-layer
 1. **The data**: 15,000 labelled tweets, split 80/10/10 into train, validation and test with the same class balance in each. Every tweet carries a label given by a person (negative, neutral or positive); that label is the ground truth the model learns from and is scored against. About 45% of the tweets are neutral, so answering "neutral" without reading the tweet is already right about 45% of the time. That is the floor: a model that scores no higher has learned nothing from the words.
 2. **Tokenization**: a tweet is lowercased and cut into words, `@handles` and `#hashtags`, and each one is replaced by its integer id. "not good movie" becomes 3 ids, padded with `<pad>` to 32; words never seen in training become `<unk>`.
 3. **Embeddings**: the model keeps a table with one row per word in the vocabulary: 22,182 rows of 64 numbers each (1,419,648 numbers, 93% of the whole model). Looking a word up means taking its row, so a tweet of 32 ids becomes a `32 x 64` grid. The rows start random and are learned: training moves words used alike, such as "good" and "great", toward similar rows.
-4. **Positional encoding**: a second table adds a vector for "1st word", "2nd word" and so on. Without it "not good" and "good not" would look identical to the model.
+4. **Positional encoding**: a second table adds a vector for "1st word", "2nd word" and so on. Without it "not good" and "good not" would look identical to the model. See [Why positions?](#why-positions) below.
 5. **Self-attention**: every word looks at every other word in the tweet and pulls in what is relevant. In the hand-checkable example "good" gives 67% of its attention to "not" and its vector turns negative.
 6. **From one head to a whole model**: 2 attention heads plus a small MLP make a block, and 2 blocks are stacked (see [From text to class](#from-text-to-class) and [Why two blocks?](#why-two-blocks) below). The word vectors of a tweet are then averaged into one vector and a final layer turns it into 3 scores (logits), one per sentiment. Two tweets are traced shape by shape, and every parameter is counted by hand.
 7. **Before training**: all parameters are random, so the model guesses a tweet's sentiment right about 1 time in 3.
@@ -62,6 +62,24 @@ text
  │  pick the highest
 class
 ```
+
+Why positions?
+---
+
+Attention and averaging both ignore word order, so without positions a tweet is just a bag of words. Each word's place in the tweet (0, 1, 2, ... 31) picks a row of 64 learned numbers from a second table, and that row is added to the word's row:
+
+| | Word table | Position table |
+|---|---|---|
+| Looked up by | word id | place in the tweet |
+| Size | 22,182 x 64 | 32 x 64 |
+| Row says | "I am *good*" | "I am 2nd" |
+
+Example with two tweets made of the same four words, "not good, just bad" and "not bad, just good":
+
+- **Without positions**: both are the same bag {not, good, just, bad}, so the model must give both exactly the same scores.
+- **With positions**: "good" right after "not" gets a different row from "good" at the end, so attention can tell which word "not" belongs to.
+
+**What this tiny model does with it**: in a seed-0 run the two tweets do get different scores, but both still come out negative (0.89 and 0.84). Positions make word order visible; learning to use it well takes more data and a bigger model.
 
 Why two blocks?
 ---
