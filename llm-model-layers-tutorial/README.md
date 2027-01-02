@@ -34,50 +34,22 @@ jupyter lab llm-model-layers-tutorial/notebook.ipynb
 From text to class
 ---
 
-The shape of one tweet's data at every stage. Positioning and attention change the numbers in the grid, not its shape:
+One tweet's path through the model, top to bottom. Every layer multiplies the tweet's numbers by, or adds, its own trained numbers (in **bold**); X is the tweet's `32 x 64` grid, one row per word:
 
-```text
-text
- │  tokenize
-32                 ids
- │  look up word rows
-32 x 64            embedding
- │  + position rows              ◄── POSITIONING (once)
-32 x 64            word + position
- │
- │  ┌─ block 1 ───────────────┐
- │  │ attention: words mix    │  ◄── ATTENTION (1st time)
- │  │ MLP: each word alone    │
- │  └─────────────────────────┘
-32 x 64
- │  ┌─ block 2 ───────────────┐
- │  │ attention: words mix    │  ◄── ATTENTION (2nd time)
- │  │ MLP: each word alone    │
- │  └─────────────────────────┘
-32 x 64
- │  average the real words
-1 x 64             one vector per tweet
- │  output head
-1 x 3              scores
- │  pick the highest
-class
-```
+| Layer | What it does | Input | Output | Formula | Real sizes | Trained numbers |
+|---|---|---|---|---|---|---|
+| Tokenization | Cuts the text into words and replaces each with its id, padded to 32 | text | 32 ids | look up each word's id | none | 0 |
+| Embedding | Swaps each word for its own vector, its "meaning" to the model | 32 ids | 32 x 64 | X = row of **E** for each word | **E** is 22,182 x 64 | 1,419,648 |
+| Position | Stamps each word with its place in the tweet, so order counts | 32 x 64 | 32 x 64 | X = X + **P** | **P** is 32 x 64 | 2,048 |
+| Attention: make q, k, v | Prepares three versions of each word: what it looks for, what it offers, what it passes on | 32 x 64 | Q, K, V: 32 x 64 each | Q = X·**Wq**, K = X·**Wk**, V = X·**Wv** | each **W** is 64 x 64 | 24,960 |
+| Attention: mix | Each word listens to the others and absorbs what is relevant, e.g. "good" takes in "not" | Q, K, V: 32 x 64 each | 32 x 64 | X = X + softmax(Q·Kᵀ / √d) · V · **Wo** | **Wo** is 64 x 64 | 8,320 |
+| MLP | Each word, on its own, works on what it just absorbed | 32 x 64 | 32 x 64 | X = X + GELU(X·**W1**)·**W2** | **W1** is 64 x 256, **W2** is 256 x 64 | 66,176 |
+| Normalisation | Keeps the numbers in a steady range so training doesn't blow up or stall | 32 x 64 | 32 x 64 | rescale each row, then X·**g** + **s** | **g** and **s** are 64 each, used 5 times | 640 |
+| Average | Squeezes all the real words into one vector for the whole tweet | 32 x 64 | 1 x 64 | t = mean of the real word rows | none | 0 |
+| Output head | Turns the tweet vector into one score per class; the highest wins | 1 x 64 | 1 x 3 | scores = t·**Wh** + **b** | **Wh** is 64 x 3, **b** is 3 | 195 |
+| **Total** | | **text** | **3 scores** | | | **1,521,987** |
 
-The same path as math. Every layer multiplies the tweet's numbers by, or adds, its own trained numbers (in **bold**); X is the tweet's `32 x 64` grid:
-
-| Layer | What it does | Formula | Real sizes | Trained numbers |
-|---|---|---|---|---|
-| Embedding | Swaps each word for its own vector, its "meaning" to the model | X = row of **E** for each word | **E** is 22,182 x 64 | 1,419,648 |
-| Position | Stamps each word with its place in the tweet, so order counts | X = X + **P** | **P** is 32 x 64 | 2,048 |
-| Attention: make q, k, v | Prepares three versions of each word: what it looks for, what it offers, what it passes on | Q = X·**Wq**, K = X·**Wk**, V = X·**Wv** | each **W** is 64 x 64 | 24,960 |
-| Attention: mix | Each word listens to the others and absorbs what is relevant, e.g. "good" takes in "not" | X = X + softmax(Q·Kᵀ / √d) · V · **Wo** | **Wo** is 64 x 64 | 8,320 |
-| MLP | Each word, on its own, works on what it just absorbed | X = X + GELU(X·**W1**)·**W2** | **W1** is 64 x 256, **W2** is 256 x 64 | 66,176 |
-| Normalisation | Keeps the numbers in a steady range so training doesn't blow up or stall | rescale each row, then X·**g** + **s** | **g** and **s** are 64 each, used 5 times | 640 |
-| Average | Squeezes all the real words into one vector for the whole tweet | t = mean of the real word rows | none | 0 |
-| Output head | Turns the tweet vector into one score per class; the highest wins | scores = t·**Wh** + **b** | **Wh** is 64 x 3, **b** is 3 | 195 |
-| **Total** | | | | **1,521,987** |
-
-Attention and MLP run once per block, each time with their own numbers; the counts cover both blocks and include the small bias terms the formulas leave out.
+The attention and MLP rows together are one block. The model runs them twice, block 1 then block 2, each time with their own numbers; the counts cover both blocks and include the small bias terms the formulas leave out. Normalisation runs before each attention, before each MLP, and once before the average.
 
 Why positions?
 ---
