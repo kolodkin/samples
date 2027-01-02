@@ -49,6 +49,8 @@ One tweet's path through the model, top to bottom. Every layer multiplies the tw
 | Output head | Turns the tweet vector into one score per class; the highest wins | 1 x 64 | 1 x 3 | scores = t·**Wh** + **b** | **Wh** is 64 x 3, **b** is 3 | 195 |
 | **Total** | | **text** | **3 scores** | | | **1,521,987** |
 
+**Everything in bold is trained**: **E**, **P**, **Wq**, **Wk**, **Wv**, **Wo**, **W1**, **W2**, **g**, **s**, **Wh** and **b** all start random or at a fixed default, and one [training loop](#training-in-a-nutshell) adjusts them together after every batch. Everything else (X, Q, K, V, the attention weights, t and the scores) is not trained; it is recalculated from them for every tweet.
+
 The attention and MLP rows together are one block. The model runs them twice, block 1 then block 2, each time with their own numbers; the counts cover both blocks and include the small bias terms the formulas leave out. Normalisation runs before each attention, before each MLP, and once before the average.
 
 Why positions?
