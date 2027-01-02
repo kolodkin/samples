@@ -17,7 +17,7 @@ By convention only the model's blocks are counted, so this is called a two-layer
 3. **Embeddings**: the model keeps a table with one row per word in the vocabulary: 22,182 rows of 64 numbers each (1,419,648 numbers, 93% of the whole model). Looking a word up means taking its row, so a tweet of 32 ids becomes a `32 x 64` grid. The rows start random and are learned: training moves words used alike, such as "good" and "great", toward similar rows.
 4. **Positional encoding**: a second table adds a vector for "1st word", "2nd word" and so on. Without it "not good" and "good not" would look identical to the model.
 5. **Self-attention**: every word looks at every other word in the tweet and pulls in what is relevant. In the hand-checkable example "good" gives 67% of its attention to "not" and its vector turns negative.
-6. **From one head to a whole model**: 2 attention heads plus a small MLP make a block, and 2 blocks are stacked (see [Why two blocks?](#why-two-blocks) below). The word vectors of a tweet are then averaged into one vector and a final layer turns it into 3 scores (logits), one per sentiment. Two tweets are traced shape by shape, and every parameter is counted by hand.
+6. **From one head to a whole model**: 2 attention heads plus a small MLP make a block, and 2 blocks are stacked (see [From text to class](#from-text-to-class) and [Why two blocks?](#why-two-blocks) below). The word vectors of a tweet are then averaged into one vector and a final layer turns it into 3 scores (logits), one per sentiment. Two tweets are traced shape by shape, and every parameter is counted by hand.
 7. **Before training**: all parameters are random, so the model guesses a tweet's sentiment right about 1 time in 3.
 8. **Training**: the loop that turns the random parameters into useful ones, 8 passes over the training tweets. See [Training in a nutshell](#training-in-a-nutshell) below.
 9. **The test set**: the 1,500 tweets held back until now give the final score: accuracy against the always-neutral baseline, precision/recall/F1 per sentiment, and a confusion matrix of which sentiments get mixed up.
@@ -29,6 +29,38 @@ By convention only the model's blocks are counted, so this is called a two-layer
 
 # Or run locally:
 jupyter lab llm-model-layers-tutorial/notebook.ipynb
+```
+
+From text to class
+---
+
+The shape of one tweet's data at every stage. Positioning and attention change the numbers in the grid, not its shape:
+
+```text
+text
+ │  tokenize
+32                 ids
+ │  look up word rows
+32 x 64            embedding
+ │  + position rows              ◄── POSITIONING (once)
+32 x 64            word + position
+ │
+ │  ┌─ block 1 ───────────────┐
+ │  │ attention: words mix    │  ◄── ATTENTION (1st time)
+ │  │ MLP: each word alone    │
+ │  └─────────────────────────┘
+32 x 64
+ │  ┌─ block 2 ───────────────┐
+ │  │ attention: words mix    │  ◄── ATTENTION (2nd time)
+ │  │ MLP: each word alone    │
+ │  └─────────────────────────┘
+32 x 64
+ │  average the real words
+1 x 64             one vector per tweet
+ │  output head
+1 x 3              scores
+ │  pick the highest
+class
 ```
 
 Why two blocks?
