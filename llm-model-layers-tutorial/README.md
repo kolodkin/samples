@@ -16,7 +16,7 @@ By convention only the model's blocks are counted, so this is called a two-layer
 2. **Tokenization**: a tweet is lowercased and cut into words, `@handles` and `#hashtags`, and each one is replaced by its integer id. "not good movie" becomes 3 ids, padded with `<pad>` to 32; words never seen in training become `<unk>`.
 3. **Embeddings**: the model keeps a table with one row per word in the vocabulary: 22,182 rows of 64 numbers each (1,419,648 numbers, 93% of the whole model). Looking a word up means taking its row, so a tweet of 32 ids becomes a `32 x 64` grid. The rows start random and are learned: training moves words used alike, such as "good" and "great", toward similar rows.
 4. **Positional encoding**: a second table adds a vector for "1st word", "2nd word" and so on. Without it "not good" and "good not" would look identical to the model. See [Why positions?](#why-positions) below.
-5. **Self-attention**: every word looks at every other word in the tweet and pulls in what is relevant. In the hand-checkable example "good" gives 67% of its attention to "not" and its vector turns negative.
+5. **Self-attention**: every word looks at every other word in the tweet and pulls in what is relevant. In the hand-checkable example "good" gives 67% of its attention to "not" and its vector turns negative. See [What are Q, K and V?](#what-are-q-k-and-v) below.
 6. **From one head to a whole model**: 2 attention heads plus a small MLP make a block, and 2 blocks are stacked (see [From text to class](#from-text-to-class) and [Why two blocks?](#why-two-blocks) below). The word vectors of a tweet are then averaged into one vector and a final layer turns it into 3 scores (logits), one per sentiment. Two tweets are traced shape by shape, and every parameter is counted by hand.
 7. **Before training**: all parameters are random, so the model guesses a tweet's sentiment right about 1 time in 3.
 8. **Training**: the loop that turns the random parameters into useful ones, 8 passes over the training tweets. See [Training in a nutshell](#training-in-a-nutshell) below.
@@ -68,6 +68,34 @@ Example with two tweets made of the same four words, "not good, just bad" and "n
 - **With positions**: "good" right after "not" gets a different row from "good" at the end, so attention can tell which word "not" belongs to.
 
 **What this tiny model does with it**: in a seed-0 run the two tweets do get different scores, but both still come out negative (0.89 and 0.84). Positions make word order visible; learning to use it well takes more data and a bigger model.
+
+What are Q, K and V?
+---
+
+They stand for query, key and value, and every word gets one of each. They are per word, not per class: classes only appear at the very end, in the output head.
+
+| | Stands for | The word is saying | For "good" in "not good movie" |
+|---|---|---|---|
+| **q** | query | "what am I looking for?" | "is anything modifying me?" |
+| **k** | key | "what do I offer?" | "I'm an opinion word" |
+| **v** | value | "what I pass on if you listen to me" | "positive" |
+
+It works like a search: a word's query is compared with every word's key, and the best matches hand over their value. The last column is only intuition; in the real model q, k and v are lists of numbers that training found useful.
+
+Two different things are called "weights" here:
+
+- **Trained weights (Wq, Wk, Wv)**: three `64 x 64` tables that turn a word's vector into its q, k and v. Every word in every tweet uses the same three tables, and training changes them.
+- **Attention weights**: one number per pair of words, saying how much the first listens to the second. They are recalculated for every tweet and never stored.
+
+For "good" in the notebook's hand-worked example:
+
+```text
+q(good) compared with k(not), k(good), k(movie)
+   → attention weights   0.67   0.16   0.16
+   → new "good" = 0.67·v(not) + 0.16·v(good) + 0.16·v(movie)
+```
+
+So Q and K decide who listens to whom, and V is what gets passed on.
 
 Why two blocks?
 ---
