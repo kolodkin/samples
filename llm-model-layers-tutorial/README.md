@@ -1,7 +1,7 @@
 How an LLM Works, From the Inside
 ---
 
-A hands-on Jupyter tutorial that demystifies transformer language models by building a tiny one from scratch in PyTorch and training it on the real [`tweet_eval`](https://huggingface.co/datasets/cardiffnlp/tweet_eval) sentiment dataset (3-class: negative / neutral / positive). It walks through every piece of jargon — tokenization, embeddings ("vectoring"), positional encoding, self-attention, multi-head attention, stacked layers, parameters, and logits — pausing at each step to inspect the actual tensors and reconcile the model's parameter count by hand. It ends with a short training loop and a held-out test evaluation (accuracy, precision/recall/F1, confusion matrix).
+A hands-on Jupyter tutorial that uses a transformer for classification: a tweet goes in, and one of three sentiment classes (negative, neutral or positive) comes out. The transformer is built tiny and from scratch in PyTorch, trained on real tweets from [`tweet_eval`](https://huggingface.co/datasets/cardiffnlp/tweet_eval), and has three parts: an embedding (words to vectors), a model (two transformer blocks where words exchange information) and an output head (vectors to three scores). The notebook builds each layer while following tweets such as "not good movie" from raw text to a prediction; [LLM_EXPLAINED.md](LLM_EXPLAINED.md) explains every layer, its inputs, outputs, formula and parameter count.
 
 ```bash
 # Open in Colab:
