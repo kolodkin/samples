@@ -16,7 +16,23 @@ The function is a **transformer**, the same kind of network that sits inside Cha
 tiny and pointed at an easier job: instead of predicting the next word, it picks one of three
 labels. Everything runs on a plain CPU in a couple of minutes.
 
-It is built from three parts, four layers in all, applied in order:
+**First, the text becomes 32 numbers.** A model can't read text, so each tweet is turned into a list of exactly 32 token ids. This step (tokenization) is plain lookup, with nothing trained:
+
+```text
+"Not good movie!!"
+   │  lowercase, cut into words, drop punctuation
+["not", "good", "movie"]
+   │  look up each word's id in the vocabulary
+[34, 75, 237]
+   │  pad with 0 up to 32
+[34, 75, 237, 0, 0, 0, ... 0]     32 ids
+```
+
+- **The vocabulary** lists every word in the training tweets, most common first, so an id is just a place in that list: 34 means nothing by itself.
+- **Two ids are special**: 0 is `<pad>` (filler) and 1 is `<unk>` (a word never seen in training).
+- **Why always 32**: tweets differ in length, but the model needs a fixed shape. The few longer ones are cut at 32.
+
+**Then the transformer takes over.** It is built from three parts, four layers in all, applied in order:
 
 | part | layers | what it does to one tweet | shape in → out |
 |------|--------|---------------------------|----------------|
