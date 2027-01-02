@@ -55,7 +55,7 @@ One tweet's path through the model, top to bottom. Every layer multiplies the tw
 | Position | Stamps each word with its place in the tweet, so order counts | 32 x 64 | 32 x 64 | X = X + **P** | **P** is 32 x 64 | 2,048 |
 | Attention: make q, k, v | Prepares three versions of each word: what it looks for, what it offers, what it passes on | 32 x 64 | Q, K, V: 32 x 64 each | Q = X·**Wq**, K = X·**Wk**, V = X·**Wv** | each **W** is 64 x 64 | 24,960 |
 | Attention: mix | Each word listens to the others and absorbs what is relevant, e.g. "good" takes in "not" | Q, K, V: 32 x 64 each | 32 x 64 | X = X + softmax(Q·Kᵀ / √d) · V · **Wo** | **Wo** is 64 x 64 | 8,320 |
-| MLP | Turns each word's mix into a conclusion, without looking at other words: after attention "good" holds "good" + "not", and this step can turn that into "negative opinion" | 32 x 64 | 32 x 64 | X = X + GELU(X·**W1**)·**W2** | **W1** is 64 x 256, **W2** is 256 x 64 | 66,176 |
+| MLP | Runs 256 small checks on each word's row, such as "are good and not both here?", and changes the row when a check fires (see [What does the MLP do?](#what-does-the-mlp-do)) | 32 x 64 | 32 x 64 | X = X + GELU(X·**W1**)·**W2** | **W1** is 64 x 256, **W2** is 256 x 64 | 66,176 |
 | Normalisation | Keeps the numbers in a steady range so training doesn't blow up or stall | 32 x 64 | 32 x 64 | rescale each row, then X·**g** + **s** | **g** and **s** are 64 each, used 5 times | 640 |
 | Average | Squeezes all the real words into one vector for the whole tweet | 32 x 64 | 1 x 64 | t = mean of the real word rows | none | 0 |
 | Output head | Turns the tweet vector into one score per class; the highest wins | 1 x 64 | 1 x 3 | scores = t·**Wh** + **b** | **Wh** is 64 x 3, **b** is 3 | 195 |
@@ -122,6 +122,29 @@ q(good) compared with k(not), k(good), k(movie)
 ```
 
 So Q and K decide who listens to whom, and V is what gets passed on.
+
+## What does the MLP do?
+
+Attention only blends words: after it, the row for "good" holds some "good" and some "not", side by side. The MLP reads that one row and reacts to the **combination**. It is a list of small checks, each with an effect.
+
+A toy row with 2 numbers, `[good, not]`, and a single check:
+
+```text
+check:   good + not - 1       (below 0 counts as 0)
+effect:  good = good - 2 x check
+
+tweet          row       check           new row
+"good movie"   [1, 0]    1 + 0 - 1 = 0   [ 1, 0]    unchanged, still positive
+"not good"     [1, 1]    1 + 1 - 1 = 1   [-1, 1]    good flipped to negative
+```
+
+The check fires only when both words are present, and then it flips the meaning. The real MLP does the same at a larger size:
+
+1. **W1** holds 256 checks; each one is a weighted sum of the row's 64 numbers.
+2. **GELU** is the "below 0 counts as 0" part (a smooth version of it): checks that don't fire are muted.
+3. **W2** holds the effect of each check, and the effects are added to the row.
+
+Each word's row goes through the same checks on its own, without seeing the other rows; attention has already brought in what it needs. Nobody writes the checks: training finds them, and most don't have a meaning as neat as this one.
 
 ## Why two blocks?
 
